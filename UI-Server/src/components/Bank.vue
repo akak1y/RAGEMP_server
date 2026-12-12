@@ -4,7 +4,7 @@
         <p class="window-desc">Карта, вклады и выписка</p>
 
         <!--вкладки-->
-        <div style="display: flex; gap: 6px; margin-bottom: 14px">
+        <div class="bank-tabs">
             <button class="btn-buy" :disabled="tab === 'card'" @click="switchTab('card')">
                 Карта
             </button>
@@ -264,7 +264,7 @@
             <div class="treasury-controls">
                 <h3>Период</h3>
                 <!--завести класс для ряда пресетов-->
-                <div style="display: flex; gap: 6px; margin-bottom: 8px">
+                <div class="bank-presets">
                     <button class="btn-buy" @click="setPreset(1)">Сутки</button>
                     <button class="btn-buy" @click="setPreset(7)">Неделя</button>
                     <button class="btn-buy" @click="setPreset(30)">Месяц</button>
