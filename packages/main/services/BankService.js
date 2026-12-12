@@ -401,6 +401,37 @@ class BankService {
         });
     }
 
+    /**
+     * Объём суточных трат по карте за тип операции
+     * @private
+     */
+    async _dailySpent(accountId, types, now, transaction) {
+        const dayStart = Math.floor(now / 86400000) * 86400000;
+        const sum = await getBankLedgerModel().aggregate('amount', 'SUM', {
+            where: {
+                account_id: accountId,
+                deposit_id: 0,
+                type: { [Op.in]: types },
+                created_at: { [Op.gte]: new Date(dayStart) },
+            },
+            transaction,
+            plain: true,
+        });
+        const n = Number(sum);
+        return Number.isFinite(n) ? Math.max(0, -n) : 0;
+    }
+
+    /**
+     * Расчёт комиссии сверх суточного лимита без записи.
+     * @private
+     */
+    _overageFee(spent, amount, limit, percent) {
+        const over = Math.max(0, spent + amount - limit);
+        if (over <= 0) return 0;
+        const p = Number.isFinite(percent) ? percent : 0;
+        return Math.max(1, Math.floor(over * p));
+    }
+
     async deposit(player, amount) {
         const accountId = player?.accountId;
         if (!accountId) return { success: false, error: 'not_authorized' };
@@ -480,16 +511,27 @@ class BankService {
             const t = await Model.sequelize.transaction();
             try {
                 const settle = await this._settleCard(accountId, Date.now(), t);
-                if (settle.balance < amount) {
+                const plan = this._planOf(settle.planId);
+
+                const spent = await this._dailySpent(accountId, ['withdraw'], Date.now(), t);
+                const fee = this._overageFee(
+                    spent,
+                    amount,
+                    plan.withdrawFreeDailyLimit,
+                    plan.overWithdrawFeePercent
+                );
+                const totalDebit = amount + fee;
+
+                if (settle.balance < totalDebit) {
                     await t.rollback();
                     return { success: false, error: 'not_enough_bank_money' };
                 }
-                const newBalance = settle.balance - amount;
+                const newBalance = settle.balance - totalDebit;
 
                 const [affected] = await Model.update(
-                    { balance: Sequelize.literal(`balance - ${amount}`) },
+                    { balance: Sequelize.literal(`balance - ${totalDebit}`) },
                     {
-                        where: { account_id: accountId, balance: { [Op.gte]: amount } },
+                        where: { account_id: accountId, balance: { [Op.gte]: totalDebit } },
                         transaction: t,
                     }
                 );
@@ -504,25 +546,39 @@ class BankService {
                     return { success: false, error: 'db_error' };
                 }
 
-                await getBankLedgerModel().create(
+                const Ledger = getBankLedgerModel();
+                await Ledger.create(
                     {
                         account_id: accountId,
                         deposit_id: 0,
                         type: 'withdraw',
                         amount: -amount,
-                        balance_after: newBalance,
+                        balance_after: settle.balance - amount,
                         reason: 'снятие с карты',
                     },
                     { transaction: t }
                 );
+                if (fee > 0) {
+                    await Ledger.create(
+                        {
+                            account_id: accountId,
+                            deposit_id: 0,
+                            type: 'withdraw_fee',
+                            amount: -fee,
+                            balance_after: newBalance,
+                            reason: 'комиссия сверх суточного лимита снятия',
+                        },
+                        { transaction: t }
+                    );
+                }
 
                 await t.commit();
                 if (typeof player.applyMoneyDelta === 'function') player.applyMoneyDelta(amount);
                 await this._invalidateEconomy();
                 logger.info(
-                    `[BankService] ${player.accountName || accountId} снял с карты $${amount}`
+                    `[BankService] ${player.accountName || accountId} снял с карты $${amount}${fee ? ` (комиссия $${fee})` : ''}`
                 );
-                return { success: true, balance: newBalance, settled: settle };
+                return { success: true, balance: newBalance, fee, settled: settle };
             } catch (err) {
                 try {
                     await t.rollback();
@@ -564,8 +620,18 @@ class BankService {
 
                     const fromSettle = await this._settleCard(fromId, Date.now(), t);
                     const toSettle = await this._settleCard(toId, Date.now(), t);
+                    const plan = this._planOf(fromSettle.planId);
 
-                    const fromNewBalance = fromSettle.balance - amount;
+                    const spent = await this._dailySpent(fromId, ['transfer_out'], Date.now(), t);
+                    const fee = this._overageFee(
+                        spent,
+                        amount,
+                        plan.transferDailyLimit,
+                        plan.overTransferFeePercent
+                    );
+                    const totalDebit = amount + fee;
+
+                    const fromNewBalance = fromSettle.balance - totalDebit;
                     const toNewBalance = toSettle.balance + amount;
 
                     if (
@@ -578,9 +644,9 @@ class BankService {
                     }
 
                     const [sent] = await Model.update(
-                        { balance: Sequelize.literal(`balance - ${amount}`) },
+                        { balance: Sequelize.literal(`balance - ${totalDebit}`) },
                         {
-                            where: { account_id: fromId, balance: { [Op.gte]: amount } },
+                            where: { account_id: fromId, balance: { [Op.gte]: totalDebit } },
                             transaction: t,
                         }
                     );
@@ -607,12 +673,25 @@ class BankService {
                             deposit_id: 0,
                             type: 'transfer_out',
                             amount: -amount,
-                            balance_after: fromNewBalance,
+                            balance_after: fromSettle.balance - amount,
                             reference_id: referenceId,
-                            reason: `перевод на счёт ${toId}`,
+                            reason: `перевод на карту ${toId}`,
                         },
                         { transaction: t }
                     );
+                    if (fee > 0) {
+                        await Ledger.create(
+                            {
+                                account_id: fromId,
+                                deposit_id: 0,
+                                type: 'transfer_fee',
+                                amount: -fee,
+                                balance_after: fromNewBalance,
+                                reason: 'комиссия сверх суточного лимита перевода',
+                            },
+                            { transaction: t }
+                        );
+                    }
                     await Ledger.create(
                         {
                             account_id: toId,
@@ -629,11 +708,12 @@ class BankService {
                     await t.commit();
                     await this._invalidateEconomy();
                     logger.info(
-                        `[BankService] ${actor.accountName || fromId} перевёл $${amount} на карту ${toId}`
+                        `[BankService] ${actor.accountName || fromId} перевёл $${amount} на карту ${toId}${fee ? ` (комиссия $${fee})` : ''}`
                     );
                     return {
                         success: true,
                         referenceId,
+                        fee,
                         fromBalance: fromNewBalance,
                         toBalance: toNewBalance,
                     };
@@ -869,7 +949,7 @@ class BankService {
                     }
                     if (dep.account_id !== accountId) {
                         await t.rollback();
-                        return { success: false, error: 'not_owner' };
+                        return { success: false, error: 'not_owner_bank' };
                     }
                     if (dep.status !== 'active') {
                         await t.rollback();
@@ -1069,6 +1149,226 @@ class BankService {
             reason: r.reason || null,
             createdAt: r.created_at,
         }));
+    }
+
+    /**
+     * Списание с карты по правилам тарифа для ТРАТЫ.
+     */
+    async chargeCard(player, amount, ctx = {}) {
+        const accountId = player?.accountId;
+        if (!accountId) return { success: false, error: 'not_authorized' };
+
+        const invalid = this._validateAmount(amount, 'maxDeposit');
+        if (invalid) return { success: false, error: invalid };
+
+        const domain = String(ctx.domain || 'tратa');
+        const isPurchase = ctx.type === 'purchase';
+
+        return withLock(`bank:${accountId}`, async () => {
+            const Model = getBankAccountModel();
+            const t = await Model.sequelize.transaction();
+            try {
+                const settle = await this._settleCard(accountId, Date.now(), t);
+                const plan = this._planOf(settle.planId);
+
+                if (settle.balance < amount) {
+                    await t.rollback();
+                    return { success: false, error: 'not_enough_bank_money' };
+                }
+
+                const cb = isPurchase
+                    ? Math.floor(amount * (Number(plan.cashbackPercent) || 0))
+                    : 0;
+                const newBalance = settle.balance - amount;
+                const newPending = settle.cashbackPending + cb;
+
+                const [affected] = await Model.update(
+                    {
+                        balance: Sequelize.literal(`balance - ${amount}`),
+                        cashback_pending: Sequelize.literal(`cashback_pending + ${cb}`),
+                    },
+                    {
+                        where: { account_id: accountId, balance: { [Op.gte]: amount } },
+                        transaction: t,
+                    }
+                );
+                if (!affected) {
+                    await t.rollback();
+                    return { success: false, error: 'not_enough_bank_money' };
+                }
+
+                await getBankLedgerModel().create(
+                    {
+                        account_id: accountId,
+                        deposit_id: 0,
+                        type: 'purchase',
+                        amount: -amount,
+                        balance_after: newBalance,
+                        reason: `оплата картой (${domain})`,
+                        meta: cb > 0 ? JSON.stringify({ cashback: cb }) : null,
+                    },
+                    { transaction: t }
+                );
+
+                await t.commit();
+                await this._invalidateEconomy();
+                logger.info(
+                    `[BankService] ${player.accountName || accountId} оплатил картой $${amount} (${domain})${cb ? `, кэшбэк +$${cb} pending` : ''}`
+                );
+                return { success: true, balance: newBalance, cashback: cb, pending: newPending };
+            } catch (err) {
+                try {
+                    await t.rollback();
+                } catch {}
+                logger.error(`[BankService] chargeCard ${accountId}: ${err.message}`);
+                return { success: false, error: 'db_error' };
+            }
+        });
+    }
+
+    /**
+     * Dry-run списания с карты: лимит/комиссия/кэшбэк ДО операции, без записи.
+     */
+    async _quoteCardSpend(accountId, amount, kind, now = Date.now()) {
+        const Model = getBankAccountModel();
+        const row = await Model.findByPk(accountId, { raw: true });
+        const acc = this._normalizeAccountRow(row, accountId);
+        if (!acc) return { ok: false, error: 'account_not_found' };
+
+        const plan = this._planOf(acc.plan_id);
+        const out = {
+            ok: true,
+            balance: acc.balance,
+            fee: 0,
+            cashback: 0,
+            totalDebit: amount,
+            overLimit: 0,
+        };
+
+        if (kind === 'purchase') {
+            out.cashback = Math.floor(amount * (Number(plan.cashbackPercent) || 0));
+            out.totalDebit = amount;
+        } else if (kind === 'withdraw') {
+            const spent = await this._dailySpent(accountId, ['withdraw'], now, null);
+            out.fee = this._overageFee(
+                spent,
+                amount,
+                plan.withdrawFreeDailyLimit,
+                plan.overWithdrawFeePercent
+            );
+            out.overLimit = Math.max(0, spent + amount - plan.withdrawFreeDailyLimit);
+            out.totalDebit = amount + out.fee;
+        } else if (kind === 'transfer') {
+            const spent = await this._dailySpent(accountId, ['transfer_out'], now, null);
+            out.fee = this._overageFee(
+                spent,
+                amount,
+                plan.transferDailyLimit,
+                plan.overTransferFeePercent
+            );
+            out.overLimit = Math.max(0, spent + amount - plan.transferDailyLimit);
+            out.totalDebit = amount + out.fee;
+        } else {
+            return { ok: false, error: 'invalid_source' };
+        }
+
+        if (acc.balance < out.totalDebit) out.ok = false;
+        return out;
+    }
+
+    /**
+     * Возврат средств на карту (компенсация неудачной покупки).
+     */
+    async refundCard(player, amount, ctx = {}) {
+        const accountId = player?.accountId;
+        if (!accountId) return { success: false, error: 'not_authorized' };
+        if (!isPositiveMoneyAmount(amount)) return { success: false, error: 'invalid_amount' };
+
+        const reverse = isPositiveMoneyAmount(ctx.reverseCashback) ? ctx.reverseCashback : 0;
+        const domain = String(ctx.domain || 'refund');
+
+        return withLock(`bank:${accountId}`, async () => {
+            const Model = getBankAccountModel();
+            const t = await Model.sequelize.transaction();
+            try {
+                const row = await Model.findByPk(accountId, { transaction: t, raw: true });
+                const acc = this._normalizeAccountRow(row, accountId);
+                if (!acc) {
+                    await t.rollback();
+                    return { success: false, error: 'account_not_found' };
+                }
+
+                const fromPending = Math.min(reverse, acc.cashback_pending);
+                const wantFromBalance = reverse - fromPending;
+                const fromBalance = Math.min(wantFromBalance, acc.balance + amount);
+                if (fromBalance < wantFromBalance) {
+                    logger.warn(
+                        `[BankService] сторно кэшбэка усечено на $${wantFromBalance - fromBalance} у ${accountId} (уже зачислен и потрачен)`
+                    );
+                }
+
+                const reversed = fromPending + fromBalance;
+                const newBalance = acc.balance + amount - fromBalance;
+                const newPending = acc.cashback_pending - fromPending;
+
+                const [affected] = await Model.update(
+                    {
+                        balance: Sequelize.literal(`balance + ${amount} - ${fromBalance}`),
+                        cashback_pending: Sequelize.literal(`cashback_pending - ${fromPending}`),
+                    },
+                    {
+                        where: {
+                            account_id: accountId,
+                            cashback_pending: { [Op.gte]: fromPending },
+                        },
+                        transaction: t,
+                    }
+                );
+                if (!affected) {
+                    await t.rollback();
+                    return { success: false, error: 'db_error' };
+                }
+
+                const Ledger = getBankLedgerModel();
+                await Ledger.create(
+                    {
+                        account_id: accountId,
+                        deposit_id: 0,
+                        type: 'refund',
+                        amount,
+                        balance_after: acc.balance + amount,
+                        reason: `возврат на карту (${domain})`,
+                    },
+                    { transaction: t }
+                );
+                if (reversed > 0) {
+                    await Ledger.create(
+                        {
+                            account_id: accountId,
+                            deposit_id: 0,
+                            type: 'cashback_reverse',
+                            amount: -reversed,
+                            balance_after: newBalance,
+                            reason: 'сторно кэшбэка за возвращённую покупку',
+                        },
+                        { transaction: t }
+                    );
+                }
+
+                await t.commit();
+                await this._invalidateEconomy();
+                logger.info(
+                    `[BankService] возврат на карту $${amount} игроку ${accountId}${reversed ? `, сторно кэшбэка $${reversed}` : ''}`
+                );
+                return { success: true, balance: newBalance, pending: newPending, reversed };
+            } catch (err) {
+                try {
+                    await t.rollback();
+                } catch {}
+                logger.error(`[BankService] refundCard ${accountId}: ${err.message}`);
+                return { success: false, error: 'db_error' };
+            }
+        });
     }
 }
 

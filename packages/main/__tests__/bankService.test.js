@@ -118,6 +118,7 @@ beforeEach(() => {
     bankLedgerModel = {
         create: jest.fn().mockResolvedValue({ id: 1 }),
         findAll: jest.fn().mockResolvedValue([]),
+        aggregate: jest.fn().mockResolvedValue(0),
     };
     bankDepositModel = {
         findByPk: jest.fn(),
@@ -668,7 +669,7 @@ describe('BankService: closeDeposit (frozen early)', () => {
         });
         expect(await bankService.closeDeposit(makePlayer({ accountId: 1 }), 9, false)).toEqual({
             success: false,
-            error: 'not_owner',
+            error: 'not_owner_bank',
         });
 
         bankDepositModel.findByPk.mockResolvedValue({
@@ -774,5 +775,128 @@ describe('BankService: statement & ledger', () => {
         expect(bankLedgerModel.findAll).toHaveBeenCalledWith(
             expect.objectContaining({ where: { account_id: 1, deposit_id: 7 } })
         );
+    });
+});
+
+describe('BankService: лимиты тарифа (ledger-SUM)', () => {
+    test('withdraw в пределах free-лимита — без комиссии, одна нога', async () => {
+        const player = makePlayer();
+        bankAccountModel.findByPk.mockResolvedValue(accountRow({ balance: 100000, plan_id: 2 }));
+        bankAccountModel.update.mockResolvedValue([1]);
+        bankLedgerModel.aggregate.mockResolvedValue(0);
+
+        const result = await bankService.withdraw(player, 50000);
+        expect(result).toMatchObject({ success: true, fee: 0, balance: 50000 });
+        const legs = bankLedgerModel.create.mock.calls.map((c) => c[0]);
+        expect(legs.filter((x) => x.type === 'withdraw_fee').length).toBe(0);
+        expect(legs.find((x) => x.type === 'withdraw')).toMatchObject({ amount: -50000 });
+    });
+
+    test('withdraw сверх free-лимита — комиссия на избыток, две ноги', async () => {
+        const player = makePlayer();
+        bankAccountModel.findByPk.mockResolvedValue(accountRow({ balance: 1000000, plan_id: 2 }));
+        bankAccountModel.update.mockResolvedValue([1]);
+        bankLedgerModel.aggregate.mockResolvedValue(-150000);
+
+        const result = await bankService.withdraw(player, 100000);
+        expect(result).toMatchObject({ success: true, fee: 1000 });
+        const legs = bankLedgerModel.create.mock.calls.map((c) => c[0]);
+        expect(legs.find((x) => x.type === 'withdraw_fee')).toMatchObject({
+            amount: -1000,
+            deposit_id: 0,
+        });
+        expect(bankAccountModel.update).toHaveBeenCalledWith(
+            { balance: expect.anything() },
+            expect.objectContaining({
+                where: expect.objectContaining({
+                    balance: { [require('sequelize').Op.gte]: 101000 },
+                }),
+            })
+        );
+    });
+
+    test('transfer сверх лимита — комиссия-sink, получатель получает полную сумму', async () => {
+        const actor = makePlayer({ accountId: 1 });
+        userModel.findByPk.mockResolvedValue({ id: 2 });
+        bankAccountModel.findByPk.mockImplementation(async (id) =>
+            id === 1
+                ? accountRow({ account_id: 1, balance: 1000000, plan_id: 2 })
+                : accountRow({ account_id: 2, balance: 0 })
+        );
+        bankAccountModel.update.mockResolvedValue([1]);
+        bankLedgerModel.aggregate.mockResolvedValue(-400000);
+
+        const result = await bankService.transfer(actor, 2, 200000);
+        expect(result).toMatchObject({ success: true, fee: 2000, toBalance: 200000 });
+        const legs = bankLedgerModel.create.mock.calls.map((c) => c[0]);
+        expect(legs.find((x) => x.type === 'transfer_in')).toMatchObject({ amount: 200000 });
+        expect(legs.find((x) => x.type === 'transfer_fee')).toMatchObject({
+            amount: -2000,
+            deposit_id: 0,
+        });
+    });
+});
+
+describe('BankService: chargeCard (оплата картой)', () => {
+    test('покупка на базовом тарифе — списание без кэшбэка', async () => {
+        const player = makePlayer();
+        bankAccountModel.findByPk.mockResolvedValue(
+            accountRow({ balance: 1000, plan_id: 1, cashback_pending: 0 })
+        );
+        bankAccountModel.update.mockResolvedValue([1]);
+
+        const result = await bankService.chargeCard(player, 300, {
+            type: 'purchase',
+            domain: 'shop',
+        });
+        expect(result).toMatchObject({ success: true, balance: 700, cashback: 0 });
+        const leg = bankLedgerModel.create.mock.calls
+            .map((c) => c[0])
+            .find((x) => x.type === 'purchase');
+        expect(leg).toMatchObject({ deposit_id: 0, amount: -300, balance_after: 700 });
+    });
+
+    test('покупка на премиуме — pending-кэшбэк начисляется атомарно', async () => {
+        const player = makePlayer();
+        bankAccountModel.findByPk.mockResolvedValue(
+            accountRow({ balance: 10000, plan_id: 3, cashback_pending: 0 })
+        );
+        bankAccountModel.update.mockResolvedValue([1]);
+
+        const result = await bankService.chargeCard(player, 1000, {
+            type: 'purchase',
+            domain: 'shop',
+        });
+        expect(result).toMatchObject({ success: true, balance: 9000, cashback: 30 });
+        const upd = bankAccountModel.update.mock.calls[0][0];
+        expect(upd.balance).toBeDefined();
+        expect(upd.cashback_pending).toBeDefined();
+        const leg = bankLedgerModel.create.mock.calls
+            .map((c) => c[0])
+            .find((x) => x.type === 'purchase');
+        expect(JSON.parse(leg.meta).cashback).toBe(30);
+    });
+
+    test('нельзя оплатить картой больше остатка', async () => {
+        const player = makePlayer();
+        bankAccountModel.findByPk.mockResolvedValue(accountRow({ balance: 100, plan_id: 1 }));
+        const result = await bankService.chargeCard(player, 500, {
+            type: 'purchase',
+            domain: 'shop',
+        });
+        expect(result).toEqual({ success: false, error: 'not_enough_bank_money' });
+        expect(mockTx.rollback).toHaveBeenCalledTimes(1);
+        expect(bankLedgerModel.create).not.toHaveBeenCalled();
+    });
+
+    test('не-purchase (ctx.type != purchase) кэшбэка НЕ даёт — анти-эксплойт', async () => {
+        const player = makePlayer();
+        bankAccountModel.findByPk.mockResolvedValue(accountRow({ balance: 10000, plan_id: 3 }));
+        bankAccountModel.update.mockResolvedValue([1]);
+        const result = await bankService.chargeCard(player, 1000, {
+            type: 'service',
+            domain: 'hospital',
+        });
+        expect(result.cashback).toBe(0);
     });
 });

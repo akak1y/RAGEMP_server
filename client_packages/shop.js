@@ -18,8 +18,8 @@ mp.events.add('client:shop:buyResult', (success, message) => {
     ui.call('showShopResult', success, message);
 });
 
-mp.events.add('client:server:shopBuy', (itemId, amount) => {
-    mp.events.callRemote('server:shop:buy', itemId, amount);
+mp.events.add('client:server:shopBuy', (itemId, amount, source) => {
+    mp.events.callRemote('server:shop:buy', itemId, amount, source === 'card' ? 'card' : 'cash');
 });
 
 // --- зоны магазинов ---

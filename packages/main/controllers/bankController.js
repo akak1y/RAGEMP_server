@@ -6,44 +6,89 @@ const withGuards = require('../middleware/withGuards');
 const { sendEvent } = require('../core/eventSender');
 const { humanizeError } = require('../core/errorMessages');
 const { isNear } = require('../utils/distance');
-const { BankPos, BankInteractionRadius } = require('../config');
+const { BankPos, BankInteractionRadius, CardPlans, DepositConfig } = require('../config');
 
 /**
- * Банк: открытие окна кассы, пополнение/снятие, перевод между банковскими счетами, история операций.
- *
+ * Банк: окно кассы, конвертация нал - карта, переводы, тарифы, вклады, выписка.
  */
 
-// Отправить клиенту актуальный снимок счёта + последние 5 движений + лимиты/настройки.
+function dbg(player, text, type = 'info') {
+    sendEvent(player, 'client:ui:debugLog', [`[bank] ${text}`, type]);
+}
+
+// Снимок карты + справочники продуктов.
 async function sendBankInfo(player) {
     const [info, recent] = await Promise.all([
         bankService.getInfo(player.accountId),
         bankService.getLedger(player.accountId, 5),
     ]);
 
-    sendEvent(player, 'client:bank:setInfo', [JSON.stringify({ ...info, recent })]);
+    const plans = Object.values(CardPlans || {}).map((p) => ({
+        id: p.id,
+        name: p.name,
+        dailyFee: p.dailyFee,
+        cashbackPercent: p.cashbackPercent,
+        transferDailyLimit: p.transferDailyLimit,
+        withdrawFreeDailyLimit: p.withdrawFreeDailyLimit,
+        overTransferFeePercent: p.overTransferFeePercent,
+        overWithdrawFeePercent: p.overWithdrawFeePercent,
+    }));
+
+    const depositOptions = {
+        maxActiveDeposits: DepositConfig.maxActiveDeposits,
+        flexible: {
+            minPrincipal: DepositConfig.flexible.minPrincipal,
+            ratePerHour: DepositConfig.flexible.ratePerHour,
+            periodMs: DepositConfig.flexible.periodMs,
+        },
+        frozen: {
+            minPrincipal: DepositConfig.frozen.minPrincipal,
+            earlyPenaltyPercent: DepositConfig.frozen.earlyPenaltyPercent,
+            tiers: (DepositConfig.frozen.tiers || []).map((t) => ({
+                days: t.days,
+                ratePerDay: t.ratePerDay,
+            })),
+        },
+    };
+
+    dbg(
+        player,
+        `setInfo balance=${info.balance} plans=${plans.length} tiers=${depositOptions.frozen.tiers.length}`,
+        plans.length ? 'info' : 'error'
+    );
+
+    sendEvent(player, 'client:bank:setInfo', [
+        JSON.stringify({ ...info, recent, plans, depositOptions }),
+    ]);
 }
 
-// Короткий фидбек об операции (успех/ошибка) в плашку окна.
 function sendBankResult(player, ok, text) {
     sendEvent(player, 'client:bank:result', [!!ok, String(text)]);
 }
 
-// Полный список движений карты для вкладки история.
 async function sendBankLedger(player, limit) {
     const rows = await bankService.getLedger(player.accountId, limit);
     sendEvent(player, 'client:bank:ledger', [JSON.stringify(rows)]);
 }
 
-// Список вкладов.
 async function sendDeposits(player) {
-    const rows = await bankService.getDeposits(player.accountId);
-    sendEvent(player, 'client:bank:deposits', [JSON.stringify(rows)]);
+    try {
+        const rows = await bankService.getDeposits(player.accountId);
+        dbg(player, `deposits rows=${rows.length}`);
+        sendEvent(player, 'client:bank:deposits', [JSON.stringify(rows)]);
+    } catch (e) {
+        dbg(player, `deposits FAIL ${e.message}`, 'error');
+    }
 }
 
-// Выписка по карте за период.
 async function sendStatement(player, fromMs, toMs) {
-    const st = await bankService.getStatement(player.accountId, fromMs, toMs);
-    sendEvent(player, 'client:bank:statement', [JSON.stringify(st)]);
+    try {
+        const st = await bankService.getStatement(player.accountId, fromMs, toMs);
+        dbg(player, `statement rows=${st.operations.length} closing=${st.closingBalance}`);
+        sendEvent(player, 'client:bank:statement', [JSON.stringify(st)]);
+    } catch (e) {
+        dbg(player, `statement FAIL ${e.message}`, 'error');
+    }
 }
 
 // Открытие окна кассы.
@@ -255,6 +300,12 @@ mp.events.add(
                 String(kind),
                 qty,
                 Number(tierDays)
+            );
+
+            dbg(
+                player,
+                `createDeposit ${JSON.stringify(result)}`,
+                result.success ? 'info' : 'error'
             );
 
             if (!result.success) {

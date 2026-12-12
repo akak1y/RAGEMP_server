@@ -80,7 +80,7 @@ module.exports = {
         await ensureIndex(seq, 'bank_ledger', ['account_id', 'type', 'created_at']);
     },
 
-    async down(queryInterface, Sequelize) {
+    async down(queryInterface, _Sequelize) {
         const seq = queryInterface.sequelize;
 
         await seq.query('ALTER TABLE `bank_ledger` DROP INDEX `bank_ledger_period_unique`');

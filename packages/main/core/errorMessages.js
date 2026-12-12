@@ -52,10 +52,13 @@ const MESSAGES = {
     min_principal: 'Сумма вклада ниже минимума',
     too_many_deposits: 'Превышен лимит активных вкладов',
     deposit_not_found: 'Вклад не найден',
-    not_owner: 'Это не ваш вклад',
+    not_owner_bank: 'Это не ваш вклад',
     deposit_closed: 'Вклад уже закрыт',
     unknown_tier: 'Неизвестный срок вклада',
     invalid_kind: 'Неизвестный тип вклада',
+    invalid_source: 'Неизвестный источник оплаты',
+    over_limit: 'Превышен суточный лимит операции',
+    card_charge_failed: 'Не удалось оплатить картой, попробуй наличными',
 
     // фракции / права
     no_permission: 'Недостаточно прав',

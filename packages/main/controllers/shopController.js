@@ -42,15 +42,22 @@ mp.events.add(
     'server:shop:buy',
     withGuards(
         [isLoggedIn, rateLimit('shop:buy', 10, 5)],
-        async (player, itemId, amount) => {
+        async (player, itemId, amount, source) => {
             if (!isNear(player.position, ShopConfig.position, ShopInteractionRadius)) {
                 return player.outputChatBox('!{#FF3333}[Магазин] Подойдите к магазину.', {
                     toast: true,
                 });
             }
-            const result = await shopService.buyItem(player, itemId, amount);
+            const src = source === 'card' ? 'card' : 'cash';
+            const result = await shopService.buyItem(player, itemId, amount, src);
+
             if (result.success) {
-                sendEvent(player, 'client:shop:buyResult', [true, 'Покупка успешна']);
+                const cb = result.data && result.data.cashback ? result.data.cashback : 0;
+                const text =
+                    cb > 0
+                        ? `Покупка успешна. Кэшбэк +$${cb} (ждёт зачисления)`
+                        : 'Покупка успешна';
+                sendEvent(player, 'client:shop:buyResult', [true, text]);
             } else {
                 sendEvent(player, 'client:shop:buyResult', [false, humanizeError(result.error)]);
             }

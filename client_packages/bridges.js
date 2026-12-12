@@ -75,6 +75,14 @@ mp.events.add('client:bank:ledger', (json) => {
     ui.call('setBankLedger', JSON.parse(json));
 });
 
+mp.events.add('client:bank:deposits', (json) => {
+    ui.call('setBankDeposits', JSON.parse(json));
+});
+
+mp.events.add('client:bank:statement', (json) => {
+    ui.call('setBankStatement', JSON.parse(json));
+});
+
 // VUE → СЕРВЕР ==============
 mp.events.add('client:phone:updateCars', () => {
     mp.events.callRemote('server:phone:requestCars');

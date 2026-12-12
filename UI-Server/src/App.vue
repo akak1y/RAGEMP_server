@@ -81,6 +81,8 @@
             v-if="windows.bank"
             :info="bankInfo"
             :ledger="bankLedger"
+            :deposits="bankDeposits"
+            :statement="bankStatement"
             @close="closeWindow('bank')"
         />
         <!--перехватываем нажатие клавиш-->
@@ -182,6 +184,8 @@ const bankInfo = ref({
     nextInterestAt: null,
 });
 const bankLedger = ref(null);
+const bankDeposits = ref(null);
+const bankStatement = ref(null);
 
 const addDebugLog = (text, type = 'info') => {
     const now = new Date();
@@ -309,8 +313,8 @@ onMounted(() => {
             }
         }
     });
-    window.addDebugLog = (msg) => {
-        addDebugLog(msg);
+    window.addDebugLog = (msg, type) => {
+        addDebugLog(msg, type);
     };
     window.updateDebugCoords = (x, y, z, heading) => {
         currentX.value = Number(x).toFixed(2);
@@ -483,6 +487,12 @@ onMounted(() => {
     };
     window.setBankLedger = (arr) => {
         bankLedger.value = Array.isArray(arr) ? arr : null;
+    };
+    window.setBankDeposits = (arr) => {
+        bankDeposits.value = Array.isArray(arr) ? arr : null;
+    };
+    window.setBankStatement = (obj) => {
+        bankStatement.value = obj && typeof obj === 'object' ? obj : null;
     };
 });
 </script>
