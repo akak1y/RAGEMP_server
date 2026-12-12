@@ -118,6 +118,7 @@ import './css/chat.css';
 import './css/auth.css';
 import './css/game.css';
 import './css/carCustom.css';
+import './css/theme.css';
 
 import Auth from './components/Auth.vue';
 import Hud from './components/Hud.vue';
