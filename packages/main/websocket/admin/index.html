@@ -31,12 +31,12 @@
                         + Создать
                     </button>
                     <button
-                        v-for="t in tabs"
+                        v-for="t in allTabs"
                         :key="t"
                         :class="{active: active===t}"
                         @click="openTab(t)"
                     >
-                        {{t}}
+                        {{tabLabel(t)}}
                     </button>
                 </div>
 
@@ -154,7 +154,7 @@
                     </div>
                 </div>
 
-                <div v-if="active === 'audit'" class="pager">
+                <div v-if="meta.paginated" class="pager">
                     <button @click="auditGo(auditPage - 1)" :disabled="auditPage <= 1">←</button>
                     <span>{{ auditPage }} / {{ auditPages }} ({{ auditTotal }})</span>
                     <button @click="auditGo(auditPage + 1)" :disabled="auditPage >= auditPages">
@@ -162,12 +162,12 @@
                     </button>
                 </div>
 
-                <table v-if="!['map','metrics','events'].includes(active) && rows.length">
+                <table v-if="!views.includes(active) && rows.length">
                     <tr>
                         <th v-for="c in columns" :key="c">{{c}}</th>
-                        <th v-if="['accounts','vehicles','items'].includes(active)">Действия</th>
+                        <th v-if="rowActions.length || canDelete()">Действия</th>
                     </tr>
-                    <tr v-for="r in rows" :key="r.id">
+                    <tr v-for="r in rows" :key="rowKey(r)">
                         <td
                             v-for="c in columns"
                             :key="c"
@@ -175,7 +175,7 @@
                             @click="startEdit(r,c)"
                         >
                             <input
-                                v-if="editing && editing.id===r.id && editing.field===c"
+                                v-if="editing && editing.id===rowKey(r) && editing.field===c"
                                 ref="editInput"
                                 v-model="editValue"
                                 @keyup.enter="commitEdit"
@@ -184,37 +184,26 @@
                             />
                             <span v-else>{{cell(r, c)}}</span>
                         </td>
-                        <td v-if="['accounts','vehicles','items'].includes(active)">
+                        <td v-if="rowActions.length || canDelete()">
                             <button
-                                v-if="active==='accounts'"
-                                @click="playerAction('heal', r.id)"
-                                class="btn-heal"
+                                v-for="a in rowActions"
+                                :key="a.id"
+                                @click="rowAction(a, r)"
+                                :class="a.danger ? 'btn-kill' : 'btn-heal'"
                             >
-                                Heal
+                                {{a.label}}
                             </button>
                             <button
-                                v-if="active==='accounts'"
-                                @click="playerAction('kill', r.id)"
-                                class="btn-kill"
+                                v-if="canDelete()"
+                                @click="deleteRow(active, rowKey(r))"
+                                class="btn-delete"
                             >
-                                Kill
-                            </button>
-                            <button
-                                v-if="active==='vehicles'"
-                                @click="vehicleAction('respawn', r.id)"
-                                class="btn-heal"
-                            >
-                                Respawn
-                            </button>
-                            <button @click="deleteRow(active, r.id)" class="btn-delete">
                                 Delete
                             </button>
                         </td>
                     </tr>
                 </table>
-                <p v-if="!['map','metrics','events'].includes(active) && !rows.length">
-                    Нет данных
-                </p>
+                <p v-if="!views.includes(active) && !rows.length">Нет данных</p>
             </div>
         </div>
         <script src="./vendor/vue.global.prod.js"></script>

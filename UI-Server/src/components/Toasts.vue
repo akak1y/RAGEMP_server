@@ -76,9 +76,15 @@ defineExpose({ show });
     -webkit-backdrop-filter: blur(14px) saturate(140%);
     border: 1px solid rgba(240, 246, 252, 0.08);
     border-radius: 12px;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(240, 246, 252, 0.06);
+    box-shadow:
+        0 10px 30px rgba(0, 0, 0, 0.45),
+        inset 0 1px 0 rgba(240, 246, 252, 0.06);
     color: #e6edf3;
-    font: 500 13px/1.45 'Inter', 'Segoe UI', system-ui, sans-serif;
+    font:
+        500 13px/1.45 'Inter',
+        'Segoe UI',
+        system-ui,
+        sans-serif;
     overflow: hidden;
     pointer-events: auto;
 }
@@ -107,14 +113,22 @@ defineExpose({ show });
     animation: toast-life var(--life, 3000ms) linear forwards;
 }
 @keyframes toast-life {
-    from { transform: scaleX(1); }
-    to { transform: scaleX(0); }
+    from {
+        transform: scaleX(1);
+    }
+    to {
+        transform: scaleX(0);
+    }
 }
 .toast-enter-active {
-    transition: opacity 0.28s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    transition:
+        opacity 0.28s ease,
+        transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .toast-leave-active {
-    transition: opacity 0.22s ease, transform 0.22s ease;
+    transition:
+        opacity 0.22s ease,
+        transform 0.22s ease;
     position: absolute;
     left: 0;
     right: 0;

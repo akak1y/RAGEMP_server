@@ -1,23 +1,8 @@
 /* global CanvasMapper */
 const { createApp } = Vue;
 
-const TABLE_COLUMNS = {
-    audit: [
-        'id',
-        'category',
-        'action',
-        'actor',
-        'actor_id',
-        'target',
-        'amount',
-        'repeats',
-        'success',
-        'ip',
-        'hwid',
-        'details',
-        'created_at',
-    ],
-};
+const VIEWS = ['events', 'metrics', 'map'];
+const VIEW_LABELS = { events: 'События', metrics: 'Метрики', map: 'Карта' };
 
 createApp({
     data: () => ({
@@ -29,28 +14,13 @@ createApp({
         players: [],
         active: 'accounts',
         tables: {},
-        tabs: ['accounts', 'vehicles', 'items', 'audit', 'events', 'metrics', 'map'],
+        tabs: [],
+        schema: {},
+        views: VIEWS,
         GAME_BOUNDS: { minX: -5705.3, minY: -4054.4, maxX: 6739.8, maxY: 8390.7 },
         staticMarkers: [],
         editing: null,
         editValue: '',
-        editable: {
-            accounts: ['money', 'admin_level'],
-            vehicles: [
-                'owner_id',
-                'color_r',
-                'color_g',
-                'color_b',
-                'engine_mod',
-                'wheel_type',
-                'wheel_mod',
-                'brakes_mod',
-                'transmission_mod',
-                'turbo_mod',
-                'fuel',
-            ],
-            items: ['count'],
-        },
         actionResult: null,
         createSchema: {},
         creating: false,
@@ -66,18 +36,25 @@ createApp({
         eventShowErrorsOnly: false,
     }),
     computed: {
+        allTabs() {
+            return [...this.tabs, ...this.views];
+        },
+        meta() {
+            return this.schema[this.active] || {};
+        },
         rows() {
             return this.tables[this.active] || [];
         },
         columns() {
-            if (TABLE_COLUMNS[this.active]) return TABLE_COLUMNS[this.active];
+            if (this.meta.columns?.length) return this.meta.columns;
             return this.rows.length ? Object.keys(this.rows[0]) : [];
+        },
+        rowActions() {
+            return this.meta.actions || [];
         },
         filteredEvents() {
             let events = this.eventLog;
-            if (this.eventShowErrorsOnly) {
-                events = events.filter((e) => !e.ok);
-            }
+            if (this.eventShowErrorsOnly) events = events.filter((e) => !e.ok);
             if (this.eventFilter) {
                 const filter = this.eventFilter.toLowerCase();
                 events = events.filter(
@@ -95,6 +72,12 @@ createApp({
             if (typeof v === 'object') return JSON.stringify(v);
             if (typeof v === 'number' && !Number.isInteger(v)) return v.toFixed(1);
             return v;
+        },
+        tabLabel(t) {
+            return this.schema[t]?.label || VIEW_LABELS[t] || t;
+        },
+        rowKey(r) {
+            return r[this.meta.primaryKey || 'id'];
         },
         cell(r, c) {
             const v = r[c];
@@ -116,7 +99,7 @@ createApp({
                 });
                 return;
             }
-            if (t === 'audit') {
+            if (this.schema[t]?.paginated) {
                 this.ws.send(JSON.stringify({ type: 'get_table', table: t, page: this.auditPage }));
                 return;
             }
@@ -132,6 +115,7 @@ createApp({
                 }, 1000);
                 return;
             }
+            if (this.views.includes(t)) return;
             this.ws.send(JSON.stringify({ type: 'get_table', table: t }));
         },
         initMap() {
@@ -143,7 +127,7 @@ createApp({
                 source: new CanvasMapper.UrlTileSource({
                     urlTemplate: 'tiles/{z}/{x}_{y}.jpeg',
                     minNativeZoom: 0,
-                    maxNativeZoom: 5, // maxZoom из tiles/manifest.json
+                    maxNativeZoom: 5,
                 }),
                 controls: { position: 'topright' },
             });
@@ -275,13 +259,11 @@ createApp({
 
             this.ws.onclose = (ev) => {
                 this.connected = false;
-
                 if (ev.code === 4001 || ev.code === 4003) {
                     document.title = '🔒 Доступ отклонён';
                     this.error = 'Сессия недействительна — перезагрузите страницу';
                     return;
                 }
-
                 document.title = '⚠ Переподключение…';
                 const delay = (this._backoff = Math.min((this._backoff || 500) * 2, 10000));
                 setTimeout(() => this.connect(), delay);
@@ -297,9 +279,23 @@ createApp({
                     this.players = m.players;
                     this.updateMarkers(m.players);
                 }
+                if (m.type === 'table_schema') {
+                    const schema = {};
+                    const tabs = [];
+                    for (const d of m.tables || []) {
+                        schema[d.name] = d;
+                        tabs.push(d.name);
+                    }
+                    this.schema = schema;
+                    this.tabs = tabs;
+                    if (!schema[this.active] && !this.views.includes(this.active)) {
+                        this.active = tabs[0] || 'map';
+                        this.openTab(this.active);
+                    }
+                }
                 if (m.type === 'table') {
                     this.tables[m.table] = m.rows;
-                    if (m.table === 'audit') {
+                    if (this.schema[m.table]?.paginated) {
                         this.auditPage = m.page || 1;
                         this.auditPages = m.pages || 1;
                         this.auditTotal = m.total || 0;
@@ -323,13 +319,9 @@ createApp({
                         this.actionResult = null;
                     }, 5000);
                 }
-                if (m.type === 'create_schema') {
-                    this.createSchema = m.schema;
-                }
+                if (m.type === 'create_schema') this.createSchema = m.schema;
                 if (m.type === 'metrics') this.metricsRows = m.rows;
-                if (m.type === 'event_log_init') {
-                    this.eventLog = m.events.slice().reverse();
-                }
+                if (m.type === 'event_log_init') this.eventLog = m.events.slice().reverse();
                 if (m.type === 'event_log') {
                     this.eventLog.unshift(m.event);
                     if (this.eventLog.length > 200) this.eventLog.pop();
@@ -337,11 +329,11 @@ createApp({
             };
         },
         isEditable(c) {
-            return (this.editable[this.active] || []).includes(c);
+            return (this.meta.editable || []).includes(c);
         },
         startEdit(r, c) {
             if (!this.isEditable(c)) return;
-            this.editing = { id: r.id, field: c };
+            this.editing = { id: this.rowKey(r), field: c };
             this.editValue = r[c];
             this.$nextTick(() => {
                 const el = this.$refs.editInput;
@@ -362,20 +354,20 @@ createApp({
             );
             this.editing = null;
         },
-        playerAction(action, id) {
-            if (!confirm(`Вы уверены? Действие: ${action}`)) return;
-            this.ws.send(JSON.stringify({ type: 'player_action', action, targetId: id }));
-        },
-        vehicleAction(action, id) {
-            if (!confirm(`Действие с авто: ${action}?`)) return;
-            this.ws.send(JSON.stringify({ type: 'vehicle_action', action, targetId: id }));
+        rowAction(a, r) {
+            const id = this.rowKey(r);
+            if (!confirm(`${a.label}: запись ${id}?`)) return;
+            this.ws.send(JSON.stringify({ type: a.channel, action: a.id, targetId: id }));
         },
         deleteRow(table, id) {
             if (!confirm(`Удалить запись id ${id}?`)) return;
             this.ws.send(JSON.stringify({ type: 'delete_row', table, targetId: id }));
         },
         canCreate() {
-            return ['accounts', 'vehicles', 'items'].includes(this.active);
+            return !!this.meta.creatable;
+        },
+        canDelete() {
+            return !!this.meta.deletable;
         },
         startCreate() {
             const schema = this.createSchema[this.active];
@@ -409,7 +401,7 @@ createApp({
         auditGo(page) {
             if (page < 1 || page > this.auditPages) return;
             this.auditPage = page;
-            this.openTab('audit');
+            this.openTab(this.active);
         },
         requestMetrics() {
             if (this.ws && this.ws.readyState === 1)
