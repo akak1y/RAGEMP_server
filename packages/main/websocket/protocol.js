@@ -1,6 +1,9 @@
 const { getVehicleModel } = require('../models/Vehicle');
 const { getItemModel } = require('../models/Item');
 const { getUserModel } = require('../models/Users');
+const { getBankAccountModel } = require('../models/BankAccount');
+const { getBankDepositModel } = require('../models/BankDeposit');
+const { getBankLedgerModel } = require('../models/BankLedger');
 const auditService = require('../services/AuditService');
 const healthService = require('../services/HealthService');
 const vehicleService = require('../services/VehicleService');
@@ -10,15 +13,82 @@ const { ItemConfig, VehicleConfig, InventoryConfig } = require('../config');
 const logger = require('../core/logger');
 const metrics = require('../core/metrics');
 
+const SENSITIVE_FIELDS = new Set([
+    'password',
+    'password_hash',
+    'token',
+    'refresh_token',
+    'secret',
+    'salt',
+    'jwt',
+]);
+
+const TABLE_ATTRIBUTES = {
+    accounts: ['id', 'username', 'money', 'admin_level'],
+    bank_accounts: ['account_id', 'balance', 'plan_id', 'cashback_pending', 'last_accrued_at'],
+};
+
+const TABLE_LABELS = {
+    accounts: 'Аккаунты',
+    vehicles: 'Авто',
+    items: 'Предметы',
+    audit: 'Аудит',
+    bank_accounts: 'Банк: карты',
+    bank_deposits: 'Банк: вклады',
+    bank_ledger: 'Банк: журнал',
+};
+
+const AUDIT_COLUMNS = [
+    'id',
+    'category',
+    'action',
+    'actor',
+    'actor_id',
+    'target',
+    'amount',
+    'repeats',
+    'success',
+    'ip',
+    'hwid',
+    'details',
+    'created_at',
+];
+
+const ROW_ACTIONS = {
+    accounts: [
+        { id: 'heal', label: 'Heal', channel: 'player_action' },
+        { id: 'kill', label: 'Kill', channel: 'player_action', danger: true },
+    ],
+    vehicles: [{ id: 'respawn', label: 'Respawn', channel: 'vehicle_action' }],
+};
+
+const TABLE_MIN_LEVEL = {};
+
 const TABLES = {
     accounts: () =>
         getUserModel().findAll({
             order: [['id', 'DESC']],
             raw: true,
-            attributes: ['id', 'username', 'money', 'admin_level'],
+            attributes: TABLE_ATTRIBUTES.accounts,
         }),
     vehicles: async () => getVehicleModel().findAll({ order: [['id', 'DESC']], raw: true }),
     items: async () => getItemModel().findAll({ order: [['id', 'DESC']], raw: true }),
+    bank_accounts: () =>
+        getBankAccountModel().findAll({
+            order: [['account_id', 'DESC']],
+            raw: true,
+            attributes: TABLE_ATTRIBUTES.bank_accounts,
+        }),
+    bank_deposits: () => getBankDepositModel().findAll({ order: [['id', 'DESC']], raw: true }),
+    bank_ledger: () =>
+        getBankLedgerModel().findAll({
+            order: [
+                ['created_at', 'DESC'],
+                ['id', 'DESC'],
+            ],
+            limit: 200,
+            raw: true,
+        }),
 };
 
 // Write-действия админки, требующие актуальных прав.
@@ -180,6 +250,54 @@ const DELETE_HOOKS = {
     },
 };
 
+const READ_MODELS = {
+    ...MODELS,
+    bank_accounts: getBankAccountModel,
+    bank_deposits: getBankDepositModel,
+    bank_ledger: getBankLedgerModel,
+};
+
+function columnsFor(table) {
+    if (table === 'audit') return AUDIT_COLUMNS;
+    if (TABLE_ATTRIBUTES[table]) {
+        return TABLE_ATTRIBUTES[table].filter((c) => !SENSITIVE_FIELDS.has(c));
+    }
+    const getModel = READ_MODELS[table];
+    if (!getModel) return [];
+    try {
+        return Object.keys(getModel().rawAttributes).filter((c) => !SENSITIVE_FIELDS.has(c));
+    } catch {
+        return [];
+    }
+}
+
+function primaryKeyFor(table) {
+    const getModel = READ_MODELS[table];
+    if (!getModel) return 'id';
+    try {
+        return getModel().primaryKeyAttribute || 'id';
+    } catch {
+        return 'id';
+    }
+}
+
+function getTableSchema(adminLevel = 1) {
+    const names = [...Object.keys(TABLES), 'audit'];
+    return names
+        .filter((name) => adminLevel >= (TABLE_MIN_LEVEL[name] || 1))
+        .map((name) => ({
+            name,
+            label: TABLE_LABELS[name] || name,
+            columns: columnsFor(name),
+            primaryKey: primaryKeyFor(name),
+            editable: Object.keys(EDITORS[name] || {}),
+            creatable: !!CREATORS[name],
+            deletable: DELETABLE.includes(name),
+            paginated: name === 'audit',
+            actions: ROW_ACTIONS[name] || [],
+        }));
+}
+
 let getWsClients = () => 0;
 
 function setWsClientsGetter(fn) {
@@ -252,6 +370,10 @@ async function handleMessage(socket, msg, broadcast) {
         }
 
         if (msg.type === 'get_table') {
+            const level = socket.admin?.adminLevel || 0;
+            if (level < (TABLE_MIN_LEVEL[msg.table] || 1)) {
+                return sendResult(socket, false, 'Недостаточно прав для этой таблицы');
+            }
             if (msg.table === 'audit') {
                 const per = 50;
                 const page = Math.max(1, Number(msg.page) || 1);
@@ -273,7 +395,7 @@ async function handleMessage(socket, msg, broadcast) {
                 return;
             }
             const fn = TABLES[msg.table];
-            if (!fn) return;
+            if (!fn) return sendResult(socket, false, 'Неизвестная таблица');
             socket.send(JSON.stringify({ type: 'table', table: msg.table, rows: await fn() }));
             return;
         }
@@ -617,6 +739,7 @@ function getCreateSchema() {
 module.exports = {
     handleMessage,
     getCreateSchema,
+    getTableSchema,
     refreshLiveMetrics,
     setWsClientsGetter,
     revalidateAdminSocket,

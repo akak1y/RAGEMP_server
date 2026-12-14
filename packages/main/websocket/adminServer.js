@@ -12,6 +12,7 @@ const { getUserModel } = require('../models/Users');
 const {
     handleMessage,
     getCreateSchema,
+    getTableSchema,
     refreshLiveMetrics,
     setWsClientsGetter,
 } = require('./protocol');
@@ -268,6 +269,7 @@ function start() {
         });
         safeSend(socket, { type: 'markers', markers: MAP_MARKERS });
         safeSend(socket, { type: 'create_schema', schema: getCreateSchema() });
+        safeSend(socket, { type: 'table_schema', tables: getTableSchema(admin.adminLevel) });
         safeSend(socket, { type: 'event_log_init', events: eventLog.getRecent(100) });
 
         socket.on('message', (data) => {
