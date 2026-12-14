@@ -4,8 +4,41 @@
 const state = globalThis.UIState;
 const ui = globalThis.ui;
 
+function createOpenGuard(timeoutMs) {
+    let locked = false;
+    let timer = null;
+    return {
+        tryAcquire(send) {
+            if (locked) return false;
+            locked = true;
+            timer = setTimeout(() => {
+                locked = false;
+                timer = null;
+            }, timeoutMs);
+            send();
+            return true;
+        },
+        release() {
+            if (timer) {
+                clearTimeout(timer);
+                timer = null;
+            }
+            locked = false;
+        },
+        isLocked() {
+            return locked;
+        },
+    };
+}
+
+const openGuard = createOpenGuard(2000);
+
+function requestBankOpen() {
+    openGuard.tryAcquire(() => mp.events.callRemote('server:bank:open'));
+}
+
 mp.events.add('client:bank:open', () => {
-    mp.events.callRemote('server:bank:open');
+    openGuard.release();
 });
 mp.events.add('client:bank:requestInfo', () => {
     mp.events.callRemote('server:bank:requestInfo');
@@ -47,7 +80,7 @@ try {
         getHint: () => state.interactionHints.bank || 'Банк',
         radius: 5,
         mode: 'foot',
-        onInteract: () => mp.events.callRemote('server:bank:open'),
+        onInteract: () => requestBankOpen(),
     });
 } catch (e) {
     if (ui && typeof ui.call === 'function') {
