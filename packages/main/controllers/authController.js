@@ -7,6 +7,7 @@ const miningService = require('../services/MiningService');
 const weaponService = require('../services/WeaponService');
 const healthService = require('../services/HealthService');
 const chatService = require('../services/ChatService');
+const hudController = require('./hudController');
 const tuningService = require('../services/TuningService');
 const armoryService = require('../services/ArmoryService');
 const { getRedis } = require('../core/redis');
@@ -172,6 +173,7 @@ mp.events.add(
                 const isDeveloper = player.adminLevel;
                 sendEvent(player, 'client:account:hideAuth', [isDeveloper]);
                 sendEvent(player, 'client:updateMoney', [player.money]);
+                hudController.pushHudSnapshot(player);
                 player.spawn(player.lastPos);
                 logger.info(`[Auth] Игрок ${player.accountName} успешно вошёл на сервер.`);
             } catch (err) {

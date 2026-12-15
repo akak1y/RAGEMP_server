@@ -30,6 +30,18 @@ mp.events.add('client:updateMoney', (money) => {
     ui.call('updateMoney', money);
 });
 
+mp.events.add('client:hud:card', (card) => {
+    ui.call('updateCard', card);
+});
+
+mp.events.add('client:hud:time', (time) => {
+    ui.call('updateServerTime', time);
+});
+
+mp.events.add('client:hud:online', (online) => {
+    ui.call('updateOnline', online);
+});
+
 mp.events.add('client:inventory:update', (jsonSlots, jsonConfig) => {
     ui.call('updateInventory', JSON.parse(jsonSlots), JSON.parse(jsonConfig));
 });

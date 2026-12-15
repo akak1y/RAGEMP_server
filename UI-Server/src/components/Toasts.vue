@@ -72,8 +72,6 @@ defineExpose({ show });
     gap: 10px;
     padding: 12px 14px 12px 0;
     background: rgba(22, 27, 34, 0.72);
-    backdrop-filter: blur(14px) saturate(140%);
-    -webkit-backdrop-filter: blur(14px) saturate(140%);
     border: 1px solid rgba(240, 246, 252, 0.08);
     border-radius: 12px;
     box-shadow:

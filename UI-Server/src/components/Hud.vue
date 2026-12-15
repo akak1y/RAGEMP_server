@@ -15,17 +15,10 @@ const props = defineProps({
     fuel: { type: Number, default: 100 },
 });
 
-const localNow = ref(Date.now());
+const serverAnchor = ref(null);
+const localAnchor = ref(null);
+const tick = ref(0);
 let clockTimer = null;
-
-const shownTime = computed(() => {
-    const ms = toMs(props.serverTime) ?? localNow.value;
-    const d = new Date(ms);
-    const p = (n) => String(n).padStart(2, '0');
-    return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
-});
-
-const fmtMoney = (v) => '$' + Number(v || 0).toLocaleString('ru-RU');
 
 function toMs(v) {
     if (v == null) return null;
@@ -35,6 +28,32 @@ function toMs(v) {
     const d = Date.parse(String(v));
     return Number.isFinite(d) ? d : null;
 }
+
+watch(
+    () => props.serverTime,
+    (v) => {
+        const ms = toMs(v);
+        if (ms != null) {
+            serverAnchor.value = ms;
+            localAnchor.value = Date.now();
+        }
+    }
+);
+
+const shownTime = computed(() => {
+    tick.value;
+    let ms;
+    if (serverAnchor.value != null && localAnchor.value != null) {
+        ms = serverAnchor.value + (Date.now() - localAnchor.value);
+    } else {
+        ms = Date.now();
+    }
+    const d = new Date(ms);
+    const p = (n) => String(n).padStart(2, '0');
+    return `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`;
+});
+
+const fmtMoney = (v) => '$' + Number(v || 0).toLocaleString('ru-RU');
 
 const pulseCash = ref(false);
 const pulseCard = ref(false);
@@ -50,11 +69,19 @@ function flash(which, setter) {
     else tCard = to;
 }
 
-watch(() => props.money, () => flash('cash', (v) => (pulseCash.value = v)));
-watch(() => props.card, () => flash('card', (v) => (pulseCard.value = v)));
+watch(
+    () => props.money,
+    () => flash('cash', (v) => (pulseCash.value = v))
+);
+watch(
+    () => props.card,
+    () => flash('card', (v) => (pulseCard.value = v))
+);
 
 onMounted(() => {
-    clockTimer = setInterval(() => { localNow.value = Date.now(); }, 1000);
+    clockTimer = setInterval(() => {
+        tick.value++;
+    }, 1000);
 });
 
 onBeforeUnmount(() => {
@@ -124,11 +151,11 @@ onBeforeUnmount(() => {
 
 .ak-panel {
     background: rgba(22, 27, 34, 0.72);
-    backdrop-filter: blur(14px) saturate(140%);
-    -webkit-backdrop-filter: blur(14px) saturate(140%);
     border: 1px solid rgba(240, 246, 252, 0.08);
     border-radius: 12px;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(240, 246, 252, 0.06);
+    box-shadow:
+        0 10px 30px rgba(0, 0, 0, 0.45),
+        inset 0 1px 0 rgba(240, 246, 252, 0.06);
     color: #e6edf3;
 }
 
@@ -209,8 +236,12 @@ onBeforeUnmount(() => {
     transition: transform 0.18s ease;
 }
 
-.ak-cash { border-left-color: #3fb950; }
-.ak-card { border-left-color: #58a6ff; }
+.ak-cash {
+    border-left-color: #3fb950;
+}
+.ak-card {
+    border-left-color: #58a6ff;
+}
 
 .ak-amt-label {
     font-size: 10px;
@@ -226,22 +257,44 @@ onBeforeUnmount(() => {
     font-variant-numeric: tabular-nums;
 }
 
-.ak-cash .ak-amt-value { color: #3fb950; }
-.ak-card .ak-amt-value { color: #58a6ff; }
+.ak-cash .ak-amt-value {
+    color: #3fb950;
+}
+.ak-card .ak-amt-value {
+    color: #58a6ff;
+}
 
-.ak-pulse { transform: scale(1.06); }
-.ak-pulse.ak-cash { animation: ak-glow-cash 0.6s ease; }
-.ak-pulse.ak-card { animation: ak-glow-card 0.6s ease; }
+.ak-pulse {
+    transform: scale(1.06);
+}
+.ak-pulse.ak-cash {
+    animation: ak-glow-cash 0.6s ease;
+}
+.ak-pulse.ak-card {
+    animation: ak-glow-card 0.6s ease;
+}
 
 @keyframes ak-glow-cash {
-    0% { filter: drop-shadow(0 0 0 rgba(63, 185, 80, 0)); }
-    40% { filter: drop-shadow(0 0 10px rgba(63, 185, 80, 0.7)); }
-    100% { filter: drop-shadow(0 0 0 rgba(63, 185, 80, 0)); }
+    0% {
+        filter: drop-shadow(0 0 0 rgba(63, 185, 80, 0));
+    }
+    40% {
+        filter: drop-shadow(0 0 10px rgba(63, 185, 80, 0.7));
+    }
+    100% {
+        filter: drop-shadow(0 0 0 rgba(63, 185, 80, 0));
+    }
 }
 @keyframes ak-glow-card {
-    0% { filter: drop-shadow(0 0 0 rgba(88, 166, 255, 0)); }
-    40% { filter: drop-shadow(0 0 10px rgba(88, 166, 255, 0.7)); }
-    100% { filter: drop-shadow(0 0 0 rgba(88, 166, 255, 0)); }
+    0% {
+        filter: drop-shadow(0 0 0 rgba(88, 166, 255, 0));
+    }
+    40% {
+        filter: drop-shadow(0 0 10px rgba(88, 166, 255, 0.7));
+    }
+    100% {
+        filter: drop-shadow(0 0 0 rgba(88, 166, 255, 0));
+    }
 }
 
 .ak-speed {
@@ -312,7 +365,12 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .ak-amt { transition: none; }
-    .ak-pulse { transform: none; animation: none; }
+    .ak-amt {
+        transition: none;
+    }
+    .ak-pulse {
+        transform: none;
+        animation: none;
+    }
 }
 </style>

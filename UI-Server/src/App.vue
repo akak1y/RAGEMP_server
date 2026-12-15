@@ -496,7 +496,6 @@ onMounted(() => {
         try {
             const obj = typeof data === 'string' ? JSON.parse(data) : data;
             if (obj) bankInfo.value = { ...bankInfo.value, ...obj };
-            if (obj && obj.balance !== undefined) card.value = Number(obj.balance) || 0;
         } catch (e) {
             console.error('[Vue Error] Не удалось распарсить данные банка:', e);
         }

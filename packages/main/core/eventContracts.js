@@ -86,6 +86,11 @@ const contracts = {
     'client:bank:ledger': ['string'],
     'client:bank:deposits': ['string'],
     'client:bank:statement': ['string'],
+
+    // ===== hudController.js =====
+    'client:hud:card': ['number'],
+    'client:hud:time': ['number'],
+    'client:hud:online': ['number'],
 };
 
 function typeOf(value) {
