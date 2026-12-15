@@ -9,7 +9,9 @@
         <!--худ-->
         <Hud
             :money="money"
-            :totalPlayers="totalAccounts"
+            :card="card"
+            :serverTime="serverTime"
+            :online="online"
             :speed="speed"
             :vehicleModel="vehicleModel"
             :inVehicle="inVehicle"
@@ -144,6 +146,9 @@ const currentScreen = ref('auth');
 const errorMessage = ref('');
 const money = ref(0);
 const totalAccounts = ref(0);
+const card = ref(0);
+const serverTime = ref(null);
+const online = ref(0);
 const inventory = ref(new Array(20).fill(null));
 const myCars = ref([]);
 const dealershipCars = ref({});
@@ -333,6 +338,15 @@ onMounted(() => {
     window.updateMoney = (val) => {
         money.value = val;
     };
+    window.updateCard = (val) => {
+        card.value = Number(val) || 0;
+    };
+    window.updateServerTime = (val) => {
+        serverTime.value = val;
+    };
+    window.updateOnline = (val) => {
+        online.value = Number(val) || 0;
+    };
     window.updateInventory = (slotsJson, configJson) => {
         try {
             const parsedSlots = typeof slotsJson === 'string' ? JSON.parse(slotsJson) : slotsJson;
@@ -482,6 +496,7 @@ onMounted(() => {
         try {
             const obj = typeof data === 'string' ? JSON.parse(data) : data;
             if (obj) bankInfo.value = { ...bankInfo.value, ...obj };
+            if (obj && obj.balance !== undefined) card.value = Number(obj.balance) || 0;
         } catch (e) {
             console.error('[Vue Error] Не удалось распарсить данные банка:', e);
         }
