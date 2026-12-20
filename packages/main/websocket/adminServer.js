@@ -128,6 +128,9 @@ const loginFails = new Map();
 const LOGIN_MAX_FAILS = 5;
 const LOGIN_WINDOW_MS = 60000;
 
+const WS_MSG_LIMIT = 30;
+const WS_MSG_WINDOW_MS = 10000;
+
 /**
  * Валидация JWT + сверка admin_level с БД.
  */
@@ -267,6 +270,12 @@ function start() {
         socket.admin = { ...admin, ip: req.socket.remoteAddress };
         clients.add(socket);
 
+        socket._msgCount = 0;
+        socket._msgReset = setTimeout(() => {
+            socket._msgCount = 0;
+        }, WS_MSG_WINDOW_MS);
+        if (socket._msgReset.unref) socket._msgReset.unref();
+
         socket.on('error', (err) => {
             logger.error(`[Admin] socket error: ${err.message}`);
         });
@@ -284,6 +293,13 @@ function start() {
 
         socket.on('message', (data) => {
             let msg;
+            socket._msgCount++;
+            if (socket._msgCount > WS_MSG_LIMIT) {
+                try {
+                    socket.close(4002, 'rate limited');
+                } catch {}
+                return;
+            }
             try {
                 msg = JSON.parse(data);
             } catch {
