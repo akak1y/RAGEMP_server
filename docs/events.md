@@ -46,3 +46,6 @@
 | `client:bank:ledger`                   | string                                    | controllers/bankController.js                               |
 | `client:bank:deposits`                 | string                                    | controllers/bankController.js                               |
 | `client:bank:statement`                | string                                    | controllers/bankController.js                               |
+| `client:hud:card`                      | number                                    | controllers/hudController.js                                |
+| `client:hud:time`                      | number                                    | controllers/hudController.js                                |
+| `client:hud:online`                    | number                                    | controllers/hudController.js                                |
