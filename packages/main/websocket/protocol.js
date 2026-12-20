@@ -131,7 +131,7 @@ const EDITORS = {
         fuel: (v) => num(v, 0, 100, 'fuel'),
     },
     items: {
-        count: (v) => int(v, 1, 9999, 'amount'),
+        count: (v) => int(v, 1, 9999, 'count'),
     },
 };
 
