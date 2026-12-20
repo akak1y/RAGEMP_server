@@ -1161,7 +1161,7 @@ class BankService {
         const invalid = this._validateAmount(amount, 'maxDeposit');
         if (invalid) return { success: false, error: invalid };
 
-        const domain = String(ctx.domain || 'tратa');
+        const domain = String(ctx.domain || 'тратa');
         const isPurchase = ctx.type === 'purchase';
 
         return withLock(`bank:${accountId}`, async () => {
