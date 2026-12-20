@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const jwt = require('jsonwebtoken');
 const { WebSocketServer } = require('ws');
+const crypto = require('crypto');
 const authService = require('../services/AuthService');
 const auditService = require('../services/AuditService');
 const logger = require('../core/logger');
@@ -25,7 +26,16 @@ try {
     settings = {};
 }
 const ADMIN_PORT = (settings.admin && settings.admin.port) || 8081;
-const JWT_SECRET = (settings.admin && settings.admin.jwtSecret) || 'dev-secret-key';
+let JWT_SECRET;
+if (settings.admin && settings.admin.jwtSecret) {
+    JWT_SECRET = settings.admin.jwtSecret;
+} else {
+    JWT_SECRET = crypto.randomBytes(32).toString('hex');
+    logger.warn(
+        '[Admin] JWT-секрет не задан в settings.json - сгенерирован случайный на старт. ' +
+            'Токены не переживают рестарт. Для прода задай settings.admin.jwtSecret.'
+    );
+}
 
 if (!settings.admin || !settings.admin.jwtSecret) {
     logger.warn('[Admin] JWT-секрет не задан в settings.json — используется dev-значение.');
