@@ -2,6 +2,9 @@ const { fn, col } = require('sequelize');
 const { performance } = require('perf_hooks');
 const { getRedis } = require('../core/redis');
 const { getUserModel } = require('../models/Users');
+const { getBankAccountModel } = require('../models/BankAccount');
+const { getBankDepositModel } = require('../models/BankDeposit');
+const { BankConfig } = require('../config');
 const logger = require('../core/logger');
 const profile = require('../core/profiler');
 const metrics = require('../core/metrics');
@@ -41,9 +44,31 @@ class StatsService {
         );
         const sqlMs = (performance.now() - tSql).toFixed(2);
 
+        let bankMoney = 0;
+        let depositMoney = 0;
+        if (BankConfig.includeInEconomy) {
+            try {
+                const BankAccount = getBankAccountModel();
+                const BankDeposit = getBankDepositModel();
+                const [cardSum, depSum] = await Promise.all([
+                    BankAccount.aggregate('balance', 'SUM', { plain: true }),
+                    BankDeposit.aggregate('balance', 'SUM', {
+                        where: { status: 'active' },
+                        plain: true,
+                    }),
+                ]);
+                bankMoney = Number(cardSum) || 0;
+                depositMoney = Number(depSum) || 0;
+            } catch (err) {
+                logger.warn(
+                    `[Stats] не удалось посчитать банковскую часть экономики: ${err.message}`
+                );
+            }
+        }
+
         const stats = {
             total: Number(row.total),
-            totalMoney: Number(row.totalMoney || 0),
+            totalMoney: Number(row.totalMoney || 0) + bankMoney + depositMoney,
             avgMoney: Math.round(Number(row.avgMoney || 0)),
             maxMoney: Number(row.maxMoney || 0),
         };
