@@ -1,12 +1,13 @@
 {
     "bd": {
-        "host": "localhost",
+        "host": "127.0.0.1",
+        "port": 3306,
         "user": "your_mysql_username",
         "password": "your_mysql_password",
         "name": "ragemp_server"
     },
     "redis": {
-        "host": "localhost",
+        "host": "127.0.0.1",
         "port": 6379,
         "db": 0,
         "password": ""
