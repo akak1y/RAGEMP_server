@@ -62,7 +62,12 @@ const ROW_ACTIONS = {
     vehicles: [{ id: 'respawn', label: 'Respawn', channel: 'vehicle_action' }],
 };
 
-const TABLE_MIN_LEVEL = {};
+const TABLE_MIN_LEVEL = {
+    bank_accounts: 2,
+    bank_deposits: 2,
+    bank_ledger: 2,
+    audit: 2,
+};
 
 const TABLES = {
     accounts: () =>

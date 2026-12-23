@@ -37,10 +37,6 @@ if (settings.admin && settings.admin.jwtSecret) {
     );
 }
 
-if (!settings.admin || !settings.admin.jwtSecret) {
-    logger.warn('[Admin] JWT-секрет не задан в settings.json — используется dev-значение.');
-}
-
 const MIME = {
     '.html': 'text/html;charset=utf-8',
     '.js': 'application/javascript',
@@ -268,6 +264,7 @@ function start() {
         }
 
         socket.admin = { ...admin, ip: req.socket.remoteAddress };
+        socket._token = token;
         clients.add(socket);
 
         socket._msgCount = 0;
@@ -291,8 +288,7 @@ function start() {
         safeSend(socket, { type: 'table_schema', tables: getTableSchema(admin.adminLevel) });
         safeSend(socket, { type: 'event_log_init', events: eventLog.getRecent(100) });
 
-        socket.on('message', (data) => {
-            let msg;
+        socket.on('message', async (data) => {
             socket._msgCount++;
             if (socket._msgCount > WS_MSG_LIMIT) {
                 try {
@@ -300,11 +296,28 @@ function start() {
                 } catch {}
                 return;
             }
+            let msg;
             try {
                 msg = JSON.parse(data);
             } catch {
                 return;
             }
+
+            const fresh = await verifyAdminToken(socket._token);
+            if (!fresh) {
+                try {
+                    socket.close(4003, 'revoked or demoted');
+                } catch {}
+                return;
+            }
+            if (fresh.adminLevel !== socket.admin.adminLevel) {
+                socket.admin.adminLevel = fresh.adminLevel;
+                safeSend(socket, {
+                    type: 'table_schema',
+                    tables: getTableSchema(fresh.adminLevel),
+                });
+            }
+
             handleMessage(socket, msg, broadcast);
         });
     });
