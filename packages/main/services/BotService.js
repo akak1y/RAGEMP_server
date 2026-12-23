@@ -4,7 +4,7 @@ const authService = require('./AuthService');
 const { BotConfig } = require('../config');
 const logger = require('../core/logger');
 const { sendEvent } = require('../core/eventSender');
-const { randomUUID } = require('crypto');
+const { randomBytes } = require('crypto');
 
 /**
  * BotService — тестовый бот для мультиплеер-тестов
@@ -65,7 +65,7 @@ class BotService {
             let account = await User.findOne({ where: { username: botName } });
             if (!account) {
                 const disabledPassword = await authService.hashPassword(
-                    `bot-disabled:${randomUUID()}`
+                    `bot-disabled:${randomBytes(16).toString('hex')}`
                 );
                 account = await User.create({
                     username: botName,
