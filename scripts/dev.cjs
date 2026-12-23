@@ -1,3 +1,4 @@
+/* global __dirname, process, console, setTimeout */
 const { spawn, execSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -58,22 +59,38 @@ function killTree(pid) {
     try {
         if (IS_WIN) execSync(`taskkill /PID ${pid} /T /F`, { stdio: 'ignore' });
         else process.kill(-pid, 'SIGTERM');
-    } catch {}
+    } catch {
+        /* процесс уже мёртв */
+    }
 }
 
 let children = [];
 let cleaning = false;
+
+function restoreStdin() {
+    try {
+        if (process.stdin.isTTY) process.stdin.setRawMode(false);
+    } catch {
+        /* stdin не TTY */
+    }
+}
+
 function cleanup() {
     if (cleaning) return;
     cleaning = true;
+    restoreStdin();
     for (const c of children) killTree(c.pid);
     children = [];
     try {
         sh('docker compose stop'); // stop, не down -v: данные и контейнеры живут
-    } catch {}
+    } catch {
+        /* compose мог быть не поднят */
+    }
     try {
         fs.unlinkSync(PID_FILE);
-    } catch {}
+    } catch {
+        /* файла нет */
+    }
 }
 
 async function start() {
@@ -116,14 +133,20 @@ function stop() {
     let pids = [];
     try {
         pids = JSON.parse(fs.readFileSync(PID_FILE, 'utf8'));
-    } catch {}
+    } catch {
+        /* файла нет */
+    }
     for (const pid of pids) killTree(pid);
     try {
         sh('docker compose stop');
-    } catch {}
+    } catch {
+        /* compose не поднят */
+    }
     try {
         fs.unlinkSync(PID_FILE);
-    } catch {}
+    } catch {
+        /* файла нет */
+    }
     console.log('[dev] остановлено');
 }
 
