@@ -21,6 +21,15 @@ models (Sequelize, ленивая инициализация)
 MySQL ← core/db • Redis ← core/redis • asyncLock ← core/asyncLock
 ```
 
+## Инфраструктура и готовность
+
+- Redis и MySQL вынесены в `docker-compose.yml`: healthcheck, named volumes, `restart: unless-stopped`, порты опубликованы только на `127.0.0.1`.
+- Игровой хост стартует, когда оба сервиса healthy; нативные службы Windows выведены из автозагрузки, поэтому гонка готовности на холодном старте убрана. Контейнеры поднимаются сами при старте Docker Desktop.
+- Креды живут в `.env` (compose) и `packages/main/settings.json` (код), оба в `.gitignore`; шаблон - `settings.example.json`. В compose только переменные, без секретов.
+- Слой БД кроссплатформенен: Windows (Docker Desktop / WSL2), Linux (нативный Docker), при желании сервисы compose в CI на `ubuntu-latest`. Сам сервер и Node-код остаются Windows-only внутри `ragemp-server.exe` - в Docker упакован только слой БД.
+- Первый холодный коннект внутри exe может дать один ретрай (connectTimeout) даже на healthy-БД: это особенность старта node-процесса, а не готовность БД; принимается как косметика лога.
+- One-button dev: `scripts/dev.cjs` + `start-dev.bat`/`stop-dev.bat` оркестрируют compose -> healthy -> Vite -> exe; PID пишутся в `.dev-pids.json` (gitignore), teardown по Ctrl+C убивает только свои деревья процессов и делает `compose stop`.
+
 ## Сервер
 
 ### `controllers/` - тонкие обработчики (18 файлов)
@@ -84,7 +93,7 @@ Users, Item, Vehicle, AuditLog, Bot, Faction, FactionMember, FactionStorageItem,
 `006` - `UNIQUE(owner_id, slot)` в `items` (защита от дубля слота при гонке),
 `007` - `UNIQUE(faction_id, slot)` в `faction_storage_items`,
 `008-bank` (bank_accounts, bank_ledger),
-`009-bank-products` (тариф и накопленный кэшбэк в карте, bank_deposits, `deposit_id` в журнале и переезд уникального索引 на четыре колонки).
+`009-bank-products` (тариф и накопленный кэшбэк в карте, bank_deposits, `deposit_id` в журнале и переезд уникального индекса на четыре колонки).
 
 Все миграции идут через общий `core/migrationHelpers.js` (`ensureIndex`/`ensureUniqueIndexGuarded` идемпотентны, читают `information_schema`).
 
@@ -123,7 +132,10 @@ Users, Item, Vehicle, AuditLog, Bot, Faction, FactionMember, FactionStorageItem,
 
 ## Веб-админка (`websocket/`)
 
-- HTTP (статика + `/login`) и WS на одном порту; JWT 8 ч, `admin_level >= 1`; **ревалидация уровня по БД при handshake** (устаревший токен пониженного/удалённого админа не открывает соединение; 4001/4003)
+- HTTP (статика + `/login`) и WS на одном порту; JWT 8 ч, `admin_level >= 1`; секрет из конфига, иначе случайный на старт (без dev-fallback)
+- **Ревалидация уровня по БД при handshake и перед каждым сообщением (read и write)**: устаревший токен пониженного/удалённого админа не открывает соединение и не дочитывает данные; при изменении уровня клиенту пересылается отфильтрованная схема таблиц (4001/4003)
+- Rate limit входящих сообщений сокета (30 за 10 с, превышение - 4002)
+- Пороги доступа к таблицам `TABLE_MIN_LEVEL`: банковские таблицы и аудит ограничены уровнем >= 2
 - `protocol.js` - типы сообщений: `get_table`, `update_cell`, `player_action`, `vehicle_action`, `delete_row`, `create_row`, `get_metrics`, `event_log_init`, `event_log`; `update_cell` даёт обратную связь `action_result`, пишет аудит при отказе и запрещает эскалацию `admin_level` выше своего
 - Schema-driven формы: сервер шлёт `create_schema` - фронт генерирует формы сам; слот предмета ограничен `InventoryConfig.size`
 - Whitelist редактируемых полей + серверная валидация; каждое действие -> аудит
@@ -222,7 +234,7 @@ NULL не подошёл бы: в MySQL несколько NULL в unique не �
 2. **Инвентарь** - паттерн "план -> транзакция -> память": память мутирует только после commit; `UNIQUE(owner_id, slot)` как страховка на уровне БД.
 3. **Server-authoritative визуал** - клиент не применяет тюнинг локально.
 4. **Rate-limit** - два режима (кулдаун / анти-флуд); серия нарушений сворачивается в одну строку аудита с `repeats`.
-5. **Кэш-aside** - экономика в Redis (TTL 60 с); в hot path честный замер реальной операции, синтетический бенчмарк - on-demand (`/bench`).
+5. **Кэш-aside** - экономика в Redis (TTL 60 с); совокупная масса учитывает наличные, карту и активные вклады при `BankConfig.includeInEconomy`; в hot path честный замер реальной операции, синтетический бенчмарк - on-demand (`/bench`).
 6. **Позиция игрока** - в памяти каждые 3 с, в MySQL один раз при выходе (защита от Alt+F4).
 7. **Graceful shutdown** - SIGINT/SIGTERM корректно закрывают MySQL и Redis.
 8. **Координаты в одном месте** - `config.js` -> `LocationService` -> клиент и админка.
@@ -239,6 +251,10 @@ NULL не подошёл бы: в MySQL несколько NULL в unique не �
 19. **Идемпотентность через ключ периода** - уникальный индекс в журнале не даёт записать дубль начисления при повторе запроса или рестарте; `deposit_id` как сентинель разделяет потоки карты и вкладов.
 20. **Поперечная оплата в шлюзе** - тарифы, лимиты, кэшбэк и правила возврата живут в `PaymentService` и `BankService`, а не в шести контроллерах трат.
 21. **Инъекция времени** - операции со сроками принимают `now` параметром, иначе юнит-тест на "проценты только до срока" невозможен: реальные часы процесса не совпадают с мок-датами вклада.
+22. **Готовность БД через compose** - Redis и MySQL в docker-compose с healthcheck; хост стартует на healthy, нативные службы Windows выведены из автозагрузки, гонка холодного старта убрана; слой БД кроссплатформенен, сервер Windows-only.
+23. **Ревалидация прав на каждое сообщение** - админ-сокет проверяет уровень по БД не только при handshake, но перед каждым read/write; при понижении пересылается отфильтрованная схема; пороги `TABLE_MIN_LEVEL` закрывают банк и аудит от младших уровней.
+24. **Совместимость со старым Node** - в окружении RAGE MP нет современных API вроде `crypto.randomUUID`; используется `crypto.randomBytes` (и самописный logger), чтобы код жил на встроенном node движка.
+25. **One-button dev** - оркестрация окружения скриптом с health-gating и PID-файлом: проверяющий поднимает всё одной кнопкой и гасит её же, без ручных команд и без риска снести чужие процессы или данные.
 
 ## Тесты и CI
 
@@ -255,9 +271,13 @@ NULL не подошёл бы: в MySQL несколько NULL в unique не �
 
 ```text
 RAGEMP_server/
+├── docker-compose.yml Redis + MySQL (healthcheck, named volumes)
+├── .env креды compose (в .gitignore)
+├── start-dev.bat / stop-dev.bat one-button запуск и остановка dev-стенда
 ├── packages/main/
 │ ├── index.js точка входа
 │ ├── config.js игровые конфиги (координаты, цены, тарифы, вклады)
+│ ├── settings.example.json шаблон конфига (settings.json в .gitignore)
 │ ├── core/ db, redis, logger, profiler, metrics, asyncLock,
 │ │ migrationHelpers, errorMessages, eventContracts/Sender/Log,
 │ │ autoRegister, crashLogger
@@ -273,6 +293,7 @@ RAGEMP_server/
 │ ├── index.js, state.js вход + общее состояние
 │ ├── 16 доменных модулей
 │ └── **tests**/ тесты клиента + мок mp.*
+├── scripts/ dev.cjs оркестратор compose -> healthy -> Vite -> exe
 ├── UI-Server/ Vue 3 SPA (Vite): App.vue + компоненты (Bank, Chat, Toasts, …)
 ├── docs/ architecture.md, architecture-graph.png, deps-full.dot,
 │ events.md (авто-ген), screenshots/
