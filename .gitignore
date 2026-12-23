@@ -11,6 +11,7 @@ conf.json
 crash.log
 .dev-pids.json
 packages/main/websocket/admin/tiles/
+UI-Server/dist/
 
 *.log
 *.tmp
