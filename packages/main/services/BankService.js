@@ -1,5 +1,5 @@
 const { Op, Sequelize } = require('sequelize');
-const { randomUUID } = require('crypto');
+const { randomBytes } = require('crypto');
 const { BankConfig, CardPlans, DepositConfig } = require('../config');
 const { getBankAccountModel } = require('../models/BankAccount');
 const { getBankLedgerModel } = require('../models/BankLedger');
@@ -664,7 +664,7 @@ class BankService {
                         return { success: false, error: 'account_not_found' };
                     }
 
-                    const referenceId = randomUUID();
+                    const referenceId = randomBytes(16).toString('hex');
                     const Ledger = getBankLedgerModel();
 
                     await Ledger.create(
@@ -1161,7 +1161,7 @@ class BankService {
         const invalid = this._validateAmount(amount, 'maxDeposit');
         if (invalid) return { success: false, error: invalid };
 
-        const domain = String(ctx.domain || 'тратa');
+        const domain = String(ctx.domain || 'трата');
         const isPurchase = ctx.type === 'purchase';
 
         return withLock(`bank:${accountId}`, async () => {
