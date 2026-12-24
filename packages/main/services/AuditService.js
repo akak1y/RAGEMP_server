@@ -207,7 +207,10 @@ class AuditService {
         let attempt = 0;
         while (true) {
             try {
-                return await getAuditModel().create(payload);
+                const Model = getAuditModel();
+                return await Model.sequelize.transaction((t) =>
+                    Model.create(payload, { transaction: t })
+                );
             } catch (err) {
                 if (isConnectionClosed(err)) {
                     metrics.inc('rage_audit_dropped_total', 'Audit entries dropped (pool closed)');

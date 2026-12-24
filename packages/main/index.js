@@ -50,6 +50,8 @@ async function refreshStatsCache() {
         await new MigrationsRunner(sequelize).run();
         console.log(`[Boot] Миграции: ${Date.now() - migrateStart}ms`);
 
+        require('./core/outbox').initOutbox();
+
         accountService.initialize();
         locationService.initialize();
 
