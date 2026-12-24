@@ -25,6 +25,9 @@ describe('AuditService', () => {
         mockModel = {
             create: jest.fn().mockResolvedValue({}),
             findAll: jest.fn().mockResolvedValue([]),
+            sequelize: {
+                transaction: jest.fn(async (fn) => fn({})),
+            },
         };
         getAuditModel.mockReturnValue(mockModel);
         mockRedis = { incr: jest.fn(), expire: jest.fn(), del: jest.fn() };
@@ -42,7 +45,8 @@ describe('AuditService', () => {
                     category: 'money',
                     amount: 500,
                     details: null,
-                })
+                }),
+                expect.anything()
             );
         });
 
@@ -51,7 +55,8 @@ describe('AuditService', () => {
             expect(mockModel.create).toHaveBeenCalledWith(
                 expect.objectContaining({
                     details: expect.stringContaining('1.0,2.0,3.0'),
-                })
+                }),
+                expect.anything()
             );
         });
     });
@@ -72,7 +77,8 @@ describe('AuditService', () => {
                     success: false,
                     repeats: 20,
                     category: 'security',
-                })
+                }),
+                expect.anything()
             );
             expect(mockRedis.del).toHaveBeenCalledWith('audit:fail:buy_fail:4');
         });
