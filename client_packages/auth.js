@@ -28,7 +28,6 @@ mp.events.add('client:account:hideAuth', (developer) => {
         state.openWindowsState[key] = false;
     }
     mp.events.callRemote('server:locations:requestAll');
-    mp.events.callRemote('server:chat:requestState');
     ui.call('changeScreen', 'game');
     state.playerIsDeveloper = developer;
 });
