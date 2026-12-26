@@ -1,0 +1,10 @@
+{
+    "name": "rage-relay",
+    "private": true,
+    "dependencies": {
+        "amqplib": "^0.10.4",
+        "mysql2": "^3.9.0",
+        "redis": "^4.6.0",
+        "dotenv": "^16.4.0"
+    }
+}
