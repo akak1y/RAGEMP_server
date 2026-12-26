@@ -643,25 +643,47 @@ class BankService {
                         return { success: false, error: 'amount_too_large' };
                     }
 
-                    const [sent] = await Model.update(
-                        { balance: Sequelize.literal(`balance - ${totalDebit}`) },
-                        {
-                            where: { account_id: fromId, balance: { [Op.gte]: totalDebit } },
-                            transaction: t,
-                        }
+                    const lowId = first;
+                    const highId = second;
+                    const lowIsFrom = lowId === fromId;
+                    const highIsFrom = highId === fromId;
+
+                    const [lowAffected] = await Model.update(
+                        lowIsFrom
+                            ? { balance: Sequelize.literal(`balance - ${totalDebit}`) }
+                            : { balance: Sequelize.literal(`balance + ${amount}`) },
+                        lowIsFrom
+                            ? {
+                                  where: { account_id: lowId, balance: { [Op.gte]: totalDebit } },
+                                  transaction: t,
+                              }
+                            : { where: { account_id: lowId }, transaction: t }
                     );
-                    if (!sent) {
+                    if (!lowAffected) {
                         await t.rollback();
-                        return { success: false, error: 'not_enough_bank_money' };
+                        return {
+                            success: false,
+                            error: lowIsFrom ? 'not_enough_bank_money' : 'account_not_found',
+                        };
                     }
 
-                    const [received] = await Model.update(
-                        { balance: Sequelize.literal(`balance + ${amount}`) },
-                        { where: { account_id: toId }, transaction: t }
+                    const [highAffected] = await Model.update(
+                        highIsFrom
+                            ? { balance: Sequelize.literal(`balance - ${totalDebit}`) }
+                            : { balance: Sequelize.literal(`balance + ${amount}`) },
+                        highIsFrom
+                            ? {
+                                  where: { account_id: highId, balance: { [Op.gte]: totalDebit } },
+                                  transaction: t,
+                              }
+                            : { where: { account_id: highId }, transaction: t }
                     );
-                    if (!received) {
+                    if (!highAffected) {
                         await t.rollback();
-                        return { success: false, error: 'account_not_found' };
+                        return {
+                            success: false,
+                            error: highIsFrom ? 'not_enough_bank_money' : 'account_not_found',
+                        };
                     }
 
                     const referenceId = randomBytes(16).toString('hex');
