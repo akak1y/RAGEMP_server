@@ -4,6 +4,7 @@ const isLoggedIn = require('../middleware/isLoggedIn');
 const rateLimit = require('../middleware/rateLimit');
 const withGuards = require('../middleware/withGuards');
 const { sendEvent } = require('../core/eventSender');
+const logger = require('../core/logger');
 const { humanizeError } = require('../core/errorMessages');
 const { isNear } = require('../utils/distance');
 const { BankPos, BankInteractionRadius, CardPlans, DepositConfig } = require('../config');
@@ -64,6 +65,14 @@ async function sendBankInfo(player) {
 
 function sendBankResult(player, ok, text) {
     sendEvent(player, 'client:bank:result', [!!ok, String(text)]);
+}
+
+function syncCardHud(player, balance) {
+    try {
+        sendEvent(player, 'client:hud:card', [Number(balance) || 0]);
+    } catch (err) {
+        logger.error(`[bank] syncCardHud ${player.accountId}: ${err.message}`);
+    }
 }
 
 async function sendBankLedger(player, limit) {
@@ -174,6 +183,10 @@ mp.events.add(
                 return sendBankResult(player, false, humanizeError(result.error));
             }
 
+            sendBankResult(player, true, `Пополнение карты: +$${qty}. Баланс: $${result.balance}.`);
+            syncCardHud(player, result.balance);
+            await sendBankInfo(player);
+
             await auditService.logPlayer(player, 'bank_deposit', {
                 category: 'bank',
                 amount: qty,
@@ -184,6 +197,7 @@ mp.events.add(
 
             sendBankResult(player, true, `Пополнение карты: +$${qty}. Баланс: $${result.balance}.`);
             await sendBankInfo(player);
+            syncCardHud(player, result.balance);
         },
         'bank:deposit'
     )
@@ -206,6 +220,10 @@ mp.events.add(
                 return sendBankResult(player, false, humanizeError(result.error));
             }
 
+            sendBankResult(player, true, `Снятие с карты: -$${qty}. Баланс: $${result.balance}.`);
+            syncCardHud(player, result.balance);
+            await sendBankInfo(player);
+
             await auditService.logPlayer(player, 'bank_withdraw', {
                 category: 'bank',
                 amount: qty,
@@ -216,6 +234,7 @@ mp.events.add(
 
             sendBankResult(player, true, `Снятие с карты: -$${qty}. Баланс: $${result.balance}.`);
             await sendBankInfo(player);
+            syncCardHud(player, result.balance);
         },
         'bank:withdraw'
     )
@@ -249,6 +268,7 @@ mp.events.add(
 
             sendBankResult(player, true, `Перевод $${qty} на карту ${to} выполнен.`);
             await sendBankInfo(player);
+            syncCardHud(player, result.fromBalance);
         },
         'bank:transfer'
     )
@@ -323,6 +343,7 @@ mp.events.add(
             sendBankResult(player, true, `Вклад ${result.deposit.kind} открыт на $${qty}.`);
             await sendBankInfo(player);
             await sendDeposits(player);
+            syncCardHud(player, result.cardBalance);
         },
         'bank:createDeposit'
     )
@@ -364,6 +385,7 @@ mp.events.add(
             );
             await sendBankInfo(player);
             await sendDeposits(player);
+            syncCardHud(player, result.cardBalance);
         },
         'bank:closeDeposit'
     )
