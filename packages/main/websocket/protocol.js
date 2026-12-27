@@ -4,7 +4,10 @@ const { getUserModel } = require('../models/Users');
 const { getBankAccountModel } = require('../models/BankAccount');
 const { getBankDepositModel } = require('../models/BankDeposit');
 const { getBankLedgerModel } = require('../models/BankLedger');
+const { getFactionModel } = require('../models/Faction');
+const { getFactionMemberModel } = require('../models/FactionMember');
 const auditService = require('../services/AuditService');
+const factionService = require('../services/FactionService');
 const healthService = require('../services/HealthService');
 const vehicleService = require('../services/VehicleService');
 const authService = require('../services/AuthService');
@@ -36,6 +39,7 @@ const TABLE_LABELS = {
     bank_accounts: 'Банк: карты',
     bank_deposits: 'Банк: вклады',
     bank_ledger: 'Банк: журнал',
+    factions: 'Семьи',
 };
 
 const AUDIT_COLUMNS = [
@@ -67,15 +71,52 @@ const TABLE_MIN_LEVEL = {
     bank_deposits: 2,
     bank_ledger: 2,
     audit: 2,
+    factions: 2,
 };
 
 const TABLES = {
-    accounts: () =>
-        getUserModel().findAll({
+    accounts: async () => {
+        const UserModel = getUserModel();
+        const rows = await UserModel.findAll({
             order: [['id', 'DESC']],
             raw: true,
             attributes: TABLE_ATTRIBUTES.accounts,
-        }),
+        });
+        const byAccount = new Map();
+        const nameById = new Map();
+        try {
+            const mem = await getFactionMemberModel().findAll({ raw: true });
+            const fac = await getFactionModel().findAll({ attributes: ['id', 'name'], raw: true });
+            for (const f of fac) nameById.set(f.id, f.name);
+            for (const m of mem) byAccount.set(m.account_id, m);
+        } catch {
+            /* таблиц ещё нет - колонки семьи просто пустые */
+        }
+        return rows.map((r) => {
+            const m = byAccount.get(r.id);
+            return {
+                ...r,
+                faction_id: m ? m.faction_id : 0,
+                faction_name: m ? nameById.get(m.faction_id) || '' : '',
+                rank: m ? m.rank : null,
+            };
+        });
+    },
+    factions: async () => {
+        const FactionModel = getFactionModel();
+        const factions = await FactionModel.findAll({
+            attributes: ['id', 'name', 'treasury'],
+            raw: true,
+            order: [['id', 'ASC']],
+        });
+        const members = await getFactionMemberModel().findAll({
+            attributes: ['faction_id'],
+            raw: true,
+        });
+        const counts = new Map();
+        for (const m of members) counts.set(m.faction_id, (counts.get(m.faction_id) || 0) + 1);
+        return factions.map((f) => ({ ...f, members_count: counts.get(f.id) || 0 }));
+    },
     vehicles: async () => getVehicleModel().findAll({ order: [['id', 'DESC']], raw: true }),
     items: async () => getItemModel().findAll({ order: [['id', 'DESC']], raw: true }),
     bank_accounts: () =>
@@ -121,6 +162,7 @@ const EDITORS = {
     accounts: {
         money: (v) => int(v, 0, 2147483647, 'money'),
         admin_level: (v) => int(v, 0, 10, 'admin_level'),
+        faction_id: (v) => int(v, 0, 999999, 'faction_id'),
     },
     vehicles: {
         owner_id: (v) => int(v, 1, 999999, 'owner_id'),
@@ -264,8 +306,11 @@ const READ_MODELS = {
 
 function columnsFor(table) {
     if (table === 'audit') return AUDIT_COLUMNS;
+    if (table === 'factions') return ['id', 'name', 'treasury', 'members_count'];
     if (TABLE_ATTRIBUTES[table]) {
-        return TABLE_ATTRIBUTES[table].filter((c) => !SENSITIVE_FIELDS.has(c));
+        const base = TABLE_ATTRIBUTES[table].filter((c) => !SENSITIVE_FIELDS.has(c));
+        if (table === 'accounts') return [...base, 'faction_id', 'faction_name', 'rank'];
+        return base;
     }
     const getModel = READ_MODELS[table];
     if (!getModel) return [];
@@ -445,6 +490,37 @@ async function handleMessage(socket, msg, broadcast) {
             } catch (e) {
                 await auditEditFail(socket, msg, e.message);
                 return sendResult(socket, false, `Значение не принято: ${e.message}`);
+            }
+
+            if (msg.table === 'accounts' && msg.field === 'faction_id') {
+                const fid = value;
+                let res;
+                if (fid <= 0) {
+                    res = await factionService.removeMember(id);
+                    if (!res.success && res.error !== 'not_member') {
+                        return sendResult(socket, false, `Не вышло: ${res.error}`);
+                    }
+                } else {
+                    await factionService.removeMember(id);
+                    res = await factionService.addMember(fid, id, 0);
+                    if (!res.success) return sendResult(socket, false, `Не зачислен: ${res.error}`);
+                }
+                await auditService.log({
+                    success: 1,
+                    category: 'web_edit',
+                    action: 'set_faction',
+                    actor: socket.admin.username,
+                    actor_id: socket.admin.accountId,
+                    target: id,
+                    ip: socket.admin.ip,
+                    details: { faction_id: fid },
+                });
+                sendResult(socket, true, fid <= 0 ? 'Выведен из семьи' : 'Семья установлена');
+                if (broadcast) {
+                    broadcast({ type: 'table', table: 'accounts', rows: await TABLES.accounts() });
+                    broadcast({ type: 'table', table: 'factions', rows: await TABLES.factions() });
+                }
+                return;
             }
 
             if (msg.table === 'accounts' && msg.field === 'admin_level') {
