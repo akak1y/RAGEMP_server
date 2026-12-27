@@ -6,6 +6,7 @@
         "test": "npm --prefix packages/main test && npm --prefix client_packages test",
         "test:int": "npm --prefix packages/main run test:int",
         "test:all": "npm test && npm run test:int",
+        "test:docker": "node scripts/test.cjs",
         "lint": "eslint .",
         "lint:fix": "eslint . --fix",
         "format": "prettier --write .",

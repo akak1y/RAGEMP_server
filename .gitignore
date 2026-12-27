@@ -12,6 +12,7 @@ crash.log
 .dev-pids.json
 packages/main/websocket/admin/tiles/
 UI-Server/dist/
+packages/main/.jest-summary.ndjson
 
 *.log
 *.tmp
