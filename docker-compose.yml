@@ -60,7 +60,31 @@ services:
             retries: 30
         restart: unless-stopped
 
+    inttest:
+        image: node:20-alpine
+        profiles: ['test']
+        working_dir: /app
+        depends_on:
+            mysql:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+        environment:
+            DB_HOST: ragemp_mysql
+            DB_PORT: '3306'
+            DB_USER: root
+            DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:?задай в .env}
+            DB_NAME: ragemp_test
+            REDIS_HOST: ragemp_redis
+            REDIS_PORT: '6379'
+            REDIS_DB: '1'
+        volumes:
+            - ./packages/main:/app
+            - inttest_modules:/app/node_modules
+        command: sh -c 'echo "[inttest] DB_HOST=$$DB_HOST REDIS_HOST=$$REDIS_HOST" && npm ci --no-audit --no-fund && npm run test:int'
+
 volumes:
     redis_data:
     mysql_data:
     rabbit_data:
+    inttest_modules:
