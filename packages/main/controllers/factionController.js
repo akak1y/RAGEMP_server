@@ -39,11 +39,12 @@ function findOnlinePlayer(arg) {
 async function sendFactionInfo(player) {
     const membership = await factionService.getMembership(player.accountId);
     if (!membership) {
-        return sendEvent(player, 'client:faction:setInfo', ['null']);
+        return sendEvent(player, 'client:faction:setInfo', [JSON.stringify({ hasFaction: false })]);
     }
     const members = await factionService.getMembers(membership.faction.id);
     sendEvent(player, 'client:faction:setInfo', [
         JSON.stringify({
+            hasFaction: true,
             faction: {
                 id: membership.faction.id,
                 name: membership.faction.name,

@@ -1,7 +1,17 @@
 <template>
     <div class="window-panel faction-window">
-        <h2>Семья {{ info?.faction.name || '' }}</h2>
-        <div v-if="!info" class="window-desc">Загрузка данных...</div>
+        <h2>Семья {{ info?.faction?.name || '' }}</h2>
+
+        <div v-if="info === null" class="window-desc">Загрузка данных...</div>
+
+        <div v-else-if="!info.hasFaction" class="window-desc">
+            <p>Вы не состоите в семье.</p>
+            <p class="faction-empty-hint">
+                Чтобы вступить, попросите босса или капо пригласить вас, либо админ зачисляет
+                командой /setfaction.
+            </p>
+        </div>
+
         <div v-else>
             <!-- Информация о фракции -->
             <div class="faction-stats">
@@ -238,7 +248,7 @@ const inviteName = ref('');
 const storageAmount = ref(1);
 const armoryAmount = ref(1);
 
-const myRank = computed(() => (props.info ? props.info.me.rank : -1));
+const myRank = computed(() => (props.info && props.info.me ? props.info.me.rank : -1));
 const canInvite = computed(() => myRank.value >= 2);
 
 const canKick = (m) => myRank.value >= 3 && m.rank < myRank.value;
