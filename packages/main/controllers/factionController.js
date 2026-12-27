@@ -147,6 +147,30 @@ mp.events.add(
     )
 );
 
+// Выход из семьи.
+mp.events.add(
+    'server:faction:leave',
+    withGuards(
+        [isLoggedIn, rateLimit('faction:leave', 3, 10)],
+        async (player) => {
+            const result = await factionService.removeMember(player.accountId);
+            if (!result.success) {
+                return sendEvent(player, 'client:faction:memberResult', [
+                    false,
+                    ERROR_TEXT[result.error] || result.error,
+                ]);
+            }
+            await auditService.logPlayer(player, 'faction_leave', {
+                category: 'faction',
+                details: {},
+            });
+            sendEvent(player, 'client:faction:memberResult', [true, 'Вы вышли из семьи']);
+            await sendFactionInfo(player);
+        },
+        'faction:leave'
+    )
+);
+
 // --- управление составом ---
 
 mp.events.add(

@@ -215,6 +215,9 @@
                 </div>
             </div>
         </div>
+        <button v-if="info && info.hasFaction" class="btn-close small" @click="$emit('leave')">
+            Выйти из семьи
+        </button>
         <button class="btn-close" @click="$emit('close')">Закрыть</button>
     </div>
 </template>
@@ -241,6 +244,7 @@ const emit = defineEmits([
     'storage-withdraw',
     'armory-take',
     'armory-return',
+    'leave',
 ]);
 
 const amount = ref(0);

@@ -109,6 +109,10 @@ mp.events.add('client:armory:return', (itemId, amount) => {
     mp.events.callRemote('server:armory:return', String(itemId), Number(amount));
 });
 
+mp.events.add('client:faction:leave', () => {
+    mp.events.callRemote('server:faction:leave');
+});
+
 mp.events.add('client:locations:setAll', (json) => {
     try {
         const data = JSON.parse(json);

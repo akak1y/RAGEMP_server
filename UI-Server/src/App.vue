@@ -76,6 +76,7 @@
             @storage-withdraw="onStorageWithdraw"
             @armory-take="onArmoryTake"
             @armory-return="onArmoryReturn"
+            @leave="onFactionLeave"
             @close="closeWindow('faction')"
         />
         <!--банк-->
@@ -307,6 +308,9 @@ const onArmoryTake = (itemId, amount) => {
 };
 const onArmoryReturn = (itemId, amount) => {
     if (typeof mp !== 'undefined') mp.trigger('client:armory:return', itemId, amount);
+};
+const onFactionLeave = () => {
+    if (typeof mp !== 'undefined') mp.trigger('client:faction:leave');
 };
 onMounted(() => {
     // CEF мост
