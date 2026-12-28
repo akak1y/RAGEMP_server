@@ -15,42 +15,19 @@ const props = defineProps({
     fuel: { type: Number, default: 100 },
 });
 
-const serverAnchor = ref(null);
-const localAnchor = ref(null);
 const tick = ref(0);
 let clockTimer = null;
 
-function toMs(v) {
-    if (v == null) return null;
-    if (typeof v === 'number' && Number.isFinite(v)) return v;
-    const n = Number(v);
-    if (Number.isFinite(n) && n > 1e12) return n;
-    const d = Date.parse(String(v));
-    return Number.isFinite(d) ? d : null;
-}
-
-watch(
-    () => props.serverTime,
-    (v) => {
-        const ms = toMs(v);
-        if (ms != null) {
-            serverAnchor.value = ms;
-            localAnchor.value = Date.now();
-        }
-    }
-);
+// смещение от Гринвича в часах
+const TIME_OFFSET_HOURS = 3;
 
 const shownTime = computed(() => {
     tick.value;
-    let ms;
-    if (serverAnchor.value != null && localAnchor.value != null) {
-        ms = serverAnchor.value + (Date.now() - localAnchor.value);
-    } else {
-        ms = Date.now();
-    }
-    const d = new Date(ms);
+    const d = new Date(Date.now() + TIME_OFFSET_HOURS * 3600000);
     const p = (n) => String(n).padStart(2, '0');
-    return `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`;
+    const date = `${p(d.getUTCDate())}.${p(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}`;
+    const time = `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`;
+    return `${date} ${time}`;
 });
 
 const fmtMoney = (v) => '$' + Number(v || 0).toLocaleString('ru-RU');

@@ -104,6 +104,7 @@
             <div><span class="coord-label">Y:</span> {{ currentY }}</div>
             <div><span class="coord-label">Z:</span> {{ currentZ }}</div>
             <div><span class="coord-label">H:</span> {{ currentHeading }}°</div>
+            <div><span class="coord-label">D:</span> {{ currentDimension }}</div>
         </div>
         <div class="debug-divider"></div>
         <div class="debug-title">DEBUG:</div>
@@ -143,6 +144,7 @@ const currentX = ref(0.0);
 const currentY = ref(0.0);
 const currentZ = ref(0.0);
 const currentHeading = ref(0.0);
+const currentDimension = ref(0);
 const currentScreen = ref('auth');
 const errorMessage = ref('');
 const money = ref(0);
@@ -326,11 +328,12 @@ onMounted(() => {
     window.addDebugLog = (msg, type) => {
         addDebugLog(msg, type);
     };
-    window.updateDebugCoords = (x, y, z, heading) => {
+    window.updateDebugCoords = (x, y, z, heading, dimension) => {
         currentX.value = Number(x).toFixed(2);
         currentY.value = Number(y).toFixed(2);
         currentZ.value = Number(z).toFixed(2);
         currentHeading.value = Number(heading).toFixed(1);
+        currentDimension.value = Number(dimension) || 0;
     };
     window.toggleDebug = (value) => {
         windowDebug.value = value;
