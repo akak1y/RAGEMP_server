@@ -72,7 +72,13 @@ describe('TuningService', () => {
         vehicleService.getVehicleForOwner.mockResolvedValue(baseCar());
         moneyService.takeMoney.mockResolvedValue(true);
         player = { accountId: 4, accountName: 'akak', id: 4, dimension: 0 };
-        veh = { vehicleDbId: 7, setVariable: jest.fn(), dimension: 0 };
+        veh = {
+            vehicleDbId: 7,
+            setVariable: jest.fn(),
+            dimension: 0,
+            position: { x: 10, y: 20, z: 43.47 },
+            heading: 90,
+        };
     });
 
     describe('getPrice', () => {
@@ -160,11 +166,16 @@ describe('TuningService', () => {
         test('exitTuning возвращает машину и dimension', async () => {
             player.vehicle = veh;
             await tuningService.enterTuning(player);
-            expect(player.dimension).toBe(4);
+            expect(player.dimension).toBe(14); // id + 10
+            expect(veh.dimension).toBe(14);
+            expect(tuningService.exitTransforms.has(4)).toBe(true);
             tuningService.exitTuning(player);
             expect(player.dimension).toBe(0);
             expect(veh.dimension).toBe(0);
             expect(tuningService.tuningVehicles.has(4)).toBe(false);
+            expect(tuningService.exitTransforms.has(4)).toBe(false);
+            expect(veh.position.x).toBe(10);
+            expect(veh.position.z).toBeCloseTo(43.57, 5);
         });
     });
 });

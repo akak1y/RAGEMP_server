@@ -133,3 +133,16 @@
     text-align: center;
     padding: 40px 20px;
 }
+
+.controls-hint-row {
+    position: fixed;
+    top: 20px;
+    left: 20px;
+    display: flex;
+    flex-direction: row;
+    gap: 10px;
+    z-index: 9999;
+}
+.controls-hint-row .controls-hint {
+    position: static;
+}

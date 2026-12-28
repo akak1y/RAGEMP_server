@@ -20,7 +20,8 @@ setInterval(() => {
             mp.players.local.position.x,
             mp.players.local.position.y,
             mp.players.local.position.z,
-            mp.players.local.getHeading(true)
+            mp.players.local.getHeading(true),
+            mp.players.local.dimension
         );
     }
 }, 300);
@@ -63,9 +64,10 @@ mp.keys.bind(0x74, true, () => {
     ui.call('toggleDebug', state.windowDebug);
 });
 mp.keys.bind(0xc0, true, () => {
-    // Ё - включаем курсор
+    // Ё - осмотр авто в LSC
     if (!state.isAuthorized || !state.openWindowsState.carCustom) return;
     state.isCameraRotateActive = !state.isCameraRotateActive;
+    ui.call('setCameraRotate', state.isCameraRotateActive);
     if (state.isCameraRotateActive) {
         natives.showCursor(false);
     } else {
@@ -96,7 +98,12 @@ mp.keys.bind(0x52, true, () => {
 
 mp.events.add('render', () => {
     if (state.isAuthorized && (state.isAnyUiWindowOpen || state.isChatOpen)) {
-        natives.disableMovementControls();
+        if (state.openWindowsState.carCustom) {
+            natives.disableAllControls();
+            if (state.isCameraRotateActive) natives.enableMouseControls();
+        } else {
+            natives.disableMovementControls();
+        }
     }
     if (state.isAuthorized && state.isChatOpen) {
         mp.game.controls.disableControlAction(0, 199, true);

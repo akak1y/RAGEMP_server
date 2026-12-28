@@ -44,18 +44,25 @@
             </div>
         </div>
         <!-- подсказка ESC -->
-        <div class="controls-hint"><span class="hint-key">ESC</span> Выйти из LSC</div>
+        <div class="controls-hint-row">
+            <div class="controls-hint"><span class="hint-key">ESC</span> Выйти из LSC</div>
+            <div class="controls-hint">
+                <span class="hint-key">Ё</span>
+                {{ inspecting ? 'Вернуть курсор' : 'Осмотреть авто' }}
+            </div>
+        </div>
     </div>
 </template>
 
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 const props = defineProps({
     config: { type: Object, default: null },
     state: { type: Object, default: null },
 });
 
 const currentCategory = ref('main');
+const inspecting = ref(false);
 
 const categories = computed(() => {
     if (!props.config) return {};
@@ -134,4 +141,10 @@ const buyUpgrade = (categoryKey, option) => {
     const trap = document.querySelector('.hidden-focus-trap');
     if (trap) trap.focus();
 };
+
+onMounted(() => {
+    window.setCameraRotate = (v) => {
+        inspecting.value = !!v;
+    };
+});
 </script>

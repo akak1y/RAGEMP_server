@@ -17,7 +17,8 @@
 - **Бэкенд:** Node.js, RAGE MP API
 - **База данных (ORM):** MySQL + **Sequelize ORM** - билдеры для типовых запросов и атомарный `Sequelize.literal` там, где билдер слабее гарантии (списание денег `UPDATE … WHERE money >= X`)
 - **Кэширование:** **Redis** - хранение в ОЗУ для разгрузки MySQL
-- **Инфраструктура БД:** **Docker / docker-compose** - Redis и MySQL с healthcheck и named volumes, одинаково на Windows и Linux
+- **Инфраструктура:** **Docker / docker-compose** - Redis, MySQL и RabbitMQ с healthcheck и named volumes, одинаково на Windows и Linux
+- **Durable-события:** transactional outbox + relay/consumer на современном node вне exe - события ledger и аудита не теряются при падении, RabbitMQ с publisher confirms, DLQ и идемпотентностью по event_id
 - **Конкурентность:** ключевой async-мьютекс `core/asyncLock.js` - сериализация read-modify-write на одну сущность
 - **Интерфейсы (CEF):** Vue 3 (Composition API, Vite), архитектура SPA - одно браузерное окно на всю игру
 - **Веб-админка:** WebSocket + JWT, live-таблицы и карта игроков (CanvasMapper)
@@ -44,12 +45,13 @@
 
 ![Архитектурный граф зависимостей](docs/architecture-graph.png)
 
-- **18 контроллеров** по доменам, **21 сервис**, **4 middleware**, **12 моделей**, **9 миграций**
+- **18 контроллеров** по доменам, **21 сервис**, **4 middleware**, **13 моделей**, **10 миграций**
 - **Server-authoritative:** клиент не диктует цены и не применяет визуал без подтверждения сервера
 - **Транзакции:** "план -> транзакция -> память" - деньги и инвентарь атомарны
 - **Сериализация гонок:** `asyncLock` закрывает read-modify-write в инвентаре, складе семьи, арсенале, шахте и банке; разные сущности идут параллельно
 - **Поперечная ответственность в шлюзе:** домены трат не знают про тарифы, лимиты и кэшбэк, они вызывают `PaymentService` с источником и контекстом
 - **Журнал с очередью:** `AuditService` батчит бизнес-события in-memory - `log()` никогда не бросает наружу
+- **Durable-события:** каждая строка ledger и аудита пишется в `domain_outbox` в той же транзакции; relay/consumer вне exe гонят их в RabbitMQ с confirms, DLQ и идемпотентностью
 - **Единый источник правды:** координаты и цены живут в `config.js`, деньги - в БД и журнале движений
 
 Подробный разбор слоёв, паттернов, банковской механики и решений - в [`docs/architecture.md`](docs/architecture.md).
@@ -124,6 +126,7 @@
 - **Типобезопасность событий** - контракты всех событий, валидация до отправки, авто-документация `npm run docs:events`
 - **UX** - защита чата от конфликтов клавиш, заморозка персонажа при открытом UI, фокус-трап с ESC
 - **Аудит** - журнал бизнес-событий (кто, что, когда, позиция, IP) с in-memory очередью: батчинг, retry, backpressure с метрикой потерь, drain-before-read и тихий дроп при закрытом пуле
+- **Распределённая экономика** - shared-DB multi-instance без шардинга мира: кэш экономики в общем Redis (инвалидация через `redis.del`, без pub/sub), кросс-инстансная корректность денег через атомарный SQL и упорядоченный захват строк в `transfer` (in-process `asyncLock` эту дыру прятал), durable-события через transactional outbox
 
 ---
 
@@ -191,7 +194,7 @@ Real-time панель в браузере (`http://localhost:8081`): JWT-лог
 ## 🚀 Установка и запуск
 
 ```bash
-# 0. База и кэш в Docker (из корня репозитория)
+# 0. База, кэш и брокер в Docker (из корня репозитория)
 docker compose up -d
 docker compose ps   # дождись healthy у обоих сервисов
 
@@ -207,16 +210,17 @@ npm run dev # Vite на http://localhost:5173
 
 **Настройка:**
 
-1. Создай `.env` в корне (`MYSQL_ROOT_PASSWORD`, `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD`); значения `MYSQL_USER`/`MYSQL_PASSWORD`/`MYSQL_DATABASE` должны совпадать с блоком `bd` в `settings.json`. `.env` в `.gitignore`.
+1. Создай `.env` в корне (`MYSQL_ROOT_PASSWORD`, `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD`);
 2. Скопируй `packages/main/settings.example.json` -> `settings.json` и замени плейсхолдеры на свои данные (пароли, хосты). **Важно:** `settings.json` уже в `.gitignore` - он не попадёт в репозиторий.
 3. В `packages/main` выполни `npm run migrate` - создастся БД и все таблицы, включая банковские продукты.
 4. Выполни `npm run build:tiles` - карта админки генерируется из `map.png` один раз.
 5. Скачай бандлы админки один раз (локализованы, не в CDN): `packages/main/websocket/admin/vendor/` (vue.global.prod.js, canvasmapper.umd.js).
 6. Запусти сервер.
 
-Нативные службы MySQL/Redis выведены из автозагрузки: контейнеры поднимаются сами (`restart: unless-stopped` + автозапуск Docker Desktop), поэтому гонки готовности на холодном старте нет. Сам игровой сервер остаётся Windows-only (движок RAGE MP не имеет Linux-билда, Node-код исполняется внутри `ragemp-server.exe`); в Docker упакован только слой БД, который кроссплатформенен и поднимается одинаково на Windows и Linux.
+Нативные службы MySQL/Redis/RabbitMQ выведены из автозагрузки: контейнеры поднимаются сами (`restart: unless-stopped` + автозапуск Docker Desktop), поэтому гонки готовности на холодном старте нет. Сам игровой сервер остаётся Windows-only (движок RAGE MP не имеет Linux-билда, Node-код исполняется внутри `ragemp-server.exe`); в Docker упакован только слой БД, который кроссплатформенен и поднимается одинаково на Windows и Linux.
 
 **Быстрый dev-запуск (одна кнопка):** двойной клик `start-dev.bat` - скрипт поднимает БД, ждёт healthy, запускает Vite и игровой хост. Остановка - `Ctrl+C` в окне скрипта (или `stop-dev.bat`). Скрипт убивает только свои деревья процессов и останавливает БД через `compose stop`, данные не трогает.
+**Воркеры durable-событий (relay/consumer)** поднимаются отдельно на современном node: `cd scripts && npm install`, затем `node relay.js` и `node consumer.js` в двух терминалах. Без них outbox просто копится в `domain_outbox` (строки с `published_at IS NULL`), игра работает - события догонятся, когда relay стартует.
 
 ---
 
@@ -228,7 +232,7 @@ npm run test:int # интеграционные тесты (реальные MyS
 npm run test:all # вообще всё
 ```
 
-- **350+ unit-тестов** на сервере и клиенте, покрытие сервисов ~90%
+- **375+ unit-тестов** на сервере и клиенте, покрытие сервисов ~90%
 - **Тесты на гонки:** `inventoryConcurrency`, `factionStorageConcurrency`, `armoryConcurrency` - параллельные read-modify-write под `asyncLock`
 - **Банк и оплата:** идемпотентность начислений, проценты только до срока, штраф за досрочное закрытие, авто-даунгрейд тарифа, лимиты и комиссии, возврат тем же источником со сторно кэшбэка
 - **Курьер:** параллельные `completeOrder` сериализуются `asyncLock` (0 задвоений выплаты); ветки отказа базы / бонуса / казны и выход игрока во время `await` покрыты
@@ -249,6 +253,8 @@ npm run test:all # вообще всё
 - [ ] Фракции: ранг-специфичные работы (полиция/медик), приглашения и исключения в UI
 - [ ] Крафт/производство: руда -> металл -> патроны -> стволы
 - [ ] Инфра: постепенный TypeScript (`allowJs`/`checkJs`) + типизация контрактов событий интерфейсами
+- [ ] Инфра: шардинг мира RAGE MP (сейчас shared-DB multi-instance, мир не шардится - осознанный tradeoff)
+- [ ] Инфра: Grafana-дашборды и alerting поверх метрик (outbox lag, DLQ depth, throughput стенда)
 
 ---
 

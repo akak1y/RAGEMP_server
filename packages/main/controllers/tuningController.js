@@ -137,3 +137,13 @@ mp.events.add(
         'custom:exitShop'
     )
 );
+
+// приватный деменшн LSC
+mp.events.add('server:custom:setDimension', (player, dim) => {
+    if (!player || !player.isLoggedIn) return;
+    const d = Number(dim);
+    if (!Number.isInteger(d) || d < 0 || d > 100000) return;
+    player.dimension = d;
+    const veh = player.vehicle;
+    if (veh) veh.dimension = d;
+});

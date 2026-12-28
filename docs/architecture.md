@@ -23,12 +23,31 @@ MySQL ← core/db • Redis ← core/redis • asyncLock ← core/asyncLock
 
 ## Инфраструктура и готовность
 
-- Redis и MySQL вынесены в `docker-compose.yml`: healthcheck, named volumes, `restart: unless-stopped`, порты опубликованы только на `127.0.0.1`.
+- Redis, MySQL и RabbitMQ вынесены в `docker-compose.yml`: healthcheck, named volumes, `restart: unless-stopped`, порты опубликованы только на `127.0.0.1`.
 - Игровой хост стартует, когда оба сервиса healthy; нативные службы Windows выведены из автозагрузки, поэтому гонка готовности на холодном старте убрана. Контейнеры поднимаются сами при старте Docker Desktop.
 - Креды живут в `.env` (compose) и `packages/main/settings.json` (код), оба в `.gitignore`; шаблон - `settings.example.json`. В compose только переменные, без секретов.
 - Слой БД кроссплатформенен: Windows (Docker Desktop / WSL2), Linux (нативный Docker), при желании сервисы compose в CI на `ubuntu-latest`. Сам сервер и Node-код остаются Windows-only внутри `ragemp-server.exe` - в Docker упакован только слой БД.
 - Первый холодный коннект внутри exe может дать один ретрай (connectTimeout) даже на healthy-БД: это особенность старта node-процесса, а не готовность БД; принимается как косметика лога.
 - One-button dev: `scripts/dev.cjs` + `start-dev.bat`/`stop-dev.bat` оркестрируют compose -> healthy -> Vite -> exe; PID пишутся в `.dev-pids.json` (gitignore), teardown по Ctrl+C убивает только свои деревья процессов и делает `compose stop`.
+
+## Распределённая экономика и durable-события (1.19.0)
+
+Несколько инстансов игрового сервера работают с общей MySQL/Redis (shared-DB multi-instance). Мир RAGE MP в этом релизе не шардится - это осознанное ограничение, шардинг мира вынесен в отдельный эпик.
+
+- **Transactional outbox.** Бизнес-операция и доменное событие коммитятся в одной транзакции: afterCreate-хук на моделях `BankLedger` и `AuditLog` пишет строку `domain_outbox` с тем же `options.transaction`. Либо записываются обе вещи (деньги и событие), либо ни одна - не бывает "деньги списали, событие потеряли".
+- **Sidecar relay/consumer.** `amqplib` и воркеры живут вне exe (встроенный node RAGE MP старый). Внутри exe только запись outbox в транзакции; `scripts/relay.js` и `scripts/consumer.js` - отдельные процессы на современном node.
+- **Relay с publisher confirms.** Поллит `domain_outbox` где `published_at IS NULL`, публикует в RabbitMQ с confirm-колбэком, помечает `published_at`. Если confirm не пришёл - `attempts+1`; после лимита событие уходит в dead-letter exchange. Relay логирует каждую успешную публикацию (наблюдаемость).
+- **Идемпотентные консьюмеры.** Каждое событие несёт уникальный `event_id`; consumer применяет эффект ровно один раз через Redis `SET NX` по ключу `evt:<event_id>`, повторная доставка не задваивает.
+- **RabbitMQ durable + DLQ.** Exchange `rage.events` (topic), очереди `bank.events`/`audit.events` durable, с `x-dead-letter-exchange` на `rage.dlx`; после исчерпания retry событие падает в `*.dlq` для разбора и replay.
+- **Кэш экономики - общий redis-ключ, не pub/sub.** `server:stats:economy` живёт в общем Redis, `invalidateEconomyCache` делает `redis.del` этого ключа - инвалидация мгновенно видна всем инстансам без рассылки. Pub/sub тут был бы cargo-cult: он делал бы то же, что уже делает `redis.del`, и добавлял окно устаревания ради нуля выгоды (агрегатная экономика читается редко, не в hot path).
+- **Кросс-инстансная корректность - атомарный SQL, не distributed lock.** `asyncLock` in-process, два инстанса держат два независимых лока. Деньги между процессами защищает условный `UPDATE ... WHERE balance >= X` и row-lock InnoDB внутри транзакции. В `transfer` захват двух строк приведён к порядку id (меньший accountId первым), независимо от направления перевода, чтобы встречные переводы между инстансами не ловили взаимоблок на уровне движка - in-process лок эту дыру прятал, потому что локально порядок с ним совпадал.
+- **Корректность доказывается двухпроцессным нагрузочным стендом** (реализуется следующим шагом, фаза 5): конкурентные deposit/transfer/charge против общей bench-БД, замер throughput и p50/p95/p99, проверка инвариантов `sum(ledger) == balance`, отсутствие отрицательных балансов и задвоений по `event_id`/`period_key`, и отсутствие deadlock'ов 1213 в упорядоченном transfer.
+
+Альтернативы и почему нет: прямой publish после commit (без outbox) проще, но теряет событие в окне между commit и publish при падении - отвергнуто для денежных событий; Redis Streams уже есть, но не даёт DLQ/retry/management из коробки; Kafka избыточен по операционной тяжести для пет-проекта; pub/sub-инвалидация избыточна при общем redis-ключе; distributed lock (Redlock) избыточен, когда InnoDB уже сериализует строки условным UPDATE - шардинг мира не тривиален в RAGE MP и вынесен в отдельный эпик.
+
+Последствия: события переживают падение и рестарт, replay из DLQ; инварианты денег доказаны нагрузкой и кросс-инстансной конкуренцией; кэш согласован без рассылки. Цена: появляется relay-процесс и outbox-таблица (операционная сложность, мониторинг), at-least-once требует дисциплины идемпотентных ключей, а shared-DB оставляет БД общим узлом места записи - документированный tradeoff, не скрытый долг.
+
+Объём 1.19.0: outbox + relay + consumer + DLQ + идемпотентность, общий redis-кэш вместо pub/sub, упорядоченный захват строк в transfer, нагрузочный стенд в два процесса. Позже: шардинг мира, вынос экономики в отдельный сервис, Grafana-дашборды как обязательный прод-контур, NestJS-сервис поверх шины.
 
 ## Сервер
 
@@ -69,9 +88,9 @@ Account, Auth, Money, Vehicle, Tuning, Inventory, Location, Stats, Health, Audit
 
 `PaymentService` - поперечный слой: домены трат указывают источник и контекст, а тарифы, лимиты, кэшбэк и правила возврата живут внутри шлюза и `BankService`.
 
-### `models/` - Sequelize-модели, ленивые геттеры (12)
+### `models/` - Sequelize-модели, ленивые геттеры (13)
 
-Users, Item, Vehicle, AuditLog, Bot, Faction, FactionMember, FactionStorageItem, FactionArmoryLoan, **BankAccount**, **BankLedger**, **BankDeposit**.
+Users, Item, Vehicle, AuditLog, Bot, Faction, FactionMember, FactionStorageItem, FactionArmoryLoan, **BankAccount**, **BankLedger**, **BankDeposit**, **Outbox**.
 
 Ленивые геттеры (`getUserModel()`), схема живёт **только в моделях** (references + `ON DELETE CASCADE`), схема создаётся миграциями (`npm run migrate`), модели описывают её для ORM.
 
@@ -82,8 +101,9 @@ Users, Item, Vehicle, AuditLog, Bot, Faction, FactionMember, FactionStorageItem,
 `BankAccount` - карта игрока: `account_id` (PK, CASCADE), баланс, текущий тариф, накопленный кэшбэк, якорь суточного расчёта.
 `BankLedger` - журнал всех движений: тип, знаковая сумма, баланс после, ссылка на парную ногу, ключ периода, `deposit_id` (сентинель: 0 = карта, >0 = вклад).
 `BankDeposit` - один вклад = одна строка: вид (гибкий/срочный), тело, текущий баланс, зафиксированные при открытии ставка и период, дата созревания, статус, процент штрафа.
+`Outbox` - durable-очередь доменных событий: `event_id` (уникальный), `source` (`bank_ledger`/`audit`), `event_type`, `aggregate_id`, `payload` (JSON строки-источника), `published_at` (null = ещё не отправлено relay), `attempts`/`last_error` для retry и DLQ.
 
-### Миграции (9)
+### Миграции (10)
 
 `001-initial-schema` (accounts, items, vehicles, audit_logs, bots),
 `002-factions` (factions, faction_members),
@@ -93,13 +113,14 @@ Users, Item, Vehicle, AuditLog, Bot, Faction, FactionMember, FactionStorageItem,
 `006` - `UNIQUE(owner_id, slot)` в `items` (защита от дубля слота при гонке),
 `007` - `UNIQUE(faction_id, slot)` в `faction_storage_items`,
 `008-bank` (bank_accounts, bank_ledger),
-`009-bank-products` (тариф и накопленный кэшбэк в карте, bank_deposits, `deposit_id` в журнале и переезд уникального индекса на четыре колонки).
+`009-bank-products` (тариф и накопленный кэшбэк в карте, bank_deposits, `deposit_id` в журнале и переезд уникального индекса на четыре колонки),
+`010-outbox` (domain_outbox: durable-события ledger и аудита, уникальный `event_id`, индекс `published_at,id`).
 
 Все миграции идут через общий `core/migrationHelpers.js` (`ensureIndex`/`ensureUniqueIndexGuarded` идемпотентны, читают `information_schema`).
 
 ### `core/` - инфраструктура: БД, кэш, логи, замеры, события, блокировки
 
-`db.js` (пул + initDB), `redis.js` (singleton), `logger.js` (асинхронный, combined/error), `profiler.js` (`perf_hooks`), `metrics.js` (Prometheus-exporter), `eventContracts.js` (контракты событий сервер->клиент с типами аргументов), `eventSender.js` (валидация + логирование), `eventLog.js` (кольцевой буфер 200 записей для админки), `autoRegister.js`, `crashLogger.js`, **`asyncLock.js`** (ключевой async-мьютекс: очередь по key, разные ключи параллельно), **`migrationHelpers.js`**, **`errorMessages.js`** (`humanizeError` - маппинг машинных кодов ошибок в читаемый текст).
+`db.js` (пул + initDB), `redis.js` (singleton), `logger.js` (асинхронный, combined/error), `profiler.js` (`perf_hooks`), `metrics.js` (Prometheus-exporter), `eventContracts.js` (контракты событий сервер->клиент с типами аргументов), `eventSender.js` (валидация + логирование), `eventLog.js` (кольцевой буфер 200 записей для админки), `autoRegister.js`, `crashLogger.js`, **`asyncLock.js`** (ключевой async-мьютекс: очередь по key, разные ключи параллельно), **`migrationHelpers.js`**, **`errorMessages.js`** (`humanizeError` - маппинг машинных кодов ошибок в читаемый текст), **`outbox.js`** (afterCreate-хуки ledger и аудита -> строка `domain_outbox` в той же транзакции).
 
 ## Клиентская инфраструктура событий
 
@@ -246,7 +267,7 @@ NULL не подошёл бы: в MySQL несколько NULL в unique не �
 14. **Сериализация гонок** - `core/asyncLock.js`: очередь промисов по ключу сущности. Вложенные локи с другим ключом безопасны. Для переводов и вкладов порядок захвата фиксирован (сначала карта), чтобы встречные операции не ловили deadlock.
 15. **Роутинг уведомлений** - `outputChatBox(text, { toast })`: явный флаг вместо эвристики по длине. По умолчанию лента; короткие фидбеки помечаются `{ toast: true }`.
 16. **Человекочитаемые ошибки** - `core/errorMessages.js` маппит машинные коды сервисов в строки для игрока.
-17. **Идемпотентные миграции** - все индексы через `core/migrationHelpers.js`, контракт един для 001-009.
+17. **Идемпотентные миграции** - все индексы через `core/migrationHelpers.js`, контракт един для 001-010.
 18. **Ленивые начисления вместо cron** - проценты и расчёт по карте считаются при обращении к счёту, а не фоновым обходом всех аккаунтов: меньше нагрузки, устойчивость к рестартам, проще тестировать.
 19. **Идемпотентность через ключ периода** - уникальный индекс в журнале не даёт записать дубль начисления при повторе запроса или рестарте; `deposit_id` как сентинель разделяет потоки карты и вкладов.
 20. **Поперечная оплата в шлюзе** - тарифы, лимиты, кэшбэк и правила возврата живут в `PaymentService` и `BankService`, а не в шести контроллерах трат.
@@ -255,6 +276,7 @@ NULL не подошёл бы: в MySQL несколько NULL в unique не �
 23. **Ревалидация прав на каждое сообщение** - админ-сокет проверяет уровень по БД не только при handshake, но перед каждым read/write; при понижении пересылается отфильтрованная схема; пороги `TABLE_MIN_LEVEL` закрывают банк и аудит от младших уровней.
 24. **Совместимость со старым Node** - в окружении RAGE MP нет современных API вроде `crypto.randomUUID`; используется `crypto.randomBytes` (и самописный logger), чтобы код жил на встроенном node движка.
 25. **One-button dev** - оркестрация окружения скриптом с health-gating и PID-файлом: проверяющий поднимает всё одной кнопкой и гасит её же, без ручных команд и без риска снести чужие процессы или данные.
+26. **Кросс-инстансная сериализация денег** - не distributed lock, а упорядоченный захват строк в `transfer` по id поверх атомарного SQL. Дополняет пункт 14, а не противоречит: 14 задаёт порядок in-process `withLock`, 26 - порядок SQL-UPDATE между процессами, который локальный лок не контролирует. `asyncLock` остаётся однопоточным fast-path (избыточные пересчёты settlement внутри процесса), корректность между инстансами держится на InnoDB row-lock и детерминированном порядке UPDATE. Redlock осознанно не заводится - он избыточен, когда движок БД уже сериализует строки условным UPDATE, и это документированный tradeoff.
 
 ## Тесты и CI
 
@@ -271,8 +293,8 @@ NULL не подошёл бы: в MySQL несколько NULL в unique не �
 
 ```text
 RAGEMP_server/
-├── docker-compose.yml Redis + MySQL (healthcheck, named volumes)
-├── .env креды compose (в .gitignore)
+├── docker-compose.yml Redis + MySQL + RabbitMQ (healthcheck, named volumes)
+├── .env креды compose, включая RABBITMQ_* (в .gitignore)
 ├── start-dev.bat / stop-dev.bat one-button запуск и остановка dev-стенда
 ├── packages/main/
 │ ├── index.js точка входа
@@ -280,12 +302,12 @@ RAGEMP_server/
 │ ├── settings.example.json шаблон конфига (settings.json в .gitignore)
 │ ├── core/ db, redis, logger, profiler, metrics, asyncLock,
 │ │ migrationHelpers, errorMessages, eventContracts/Sender/Log,
-│ │ autoRegister, crashLogger
+│ │ autoRegister, crashLogger, outbox
 │ ├── controllers/ 18 файлов по доменам
 │ ├── services/ 21 сервис
 │ ├── middleware/ 4 файла
-│ ├── models/ 12 моделей
-│ ├── migrations/ 9 миграций
+│ ├── models/ 13 моделей (включая Outbox)
+│ ├── migrations/ 10 миграций (включая 010-outbox)
 │ ├── utils/ distance.js
 │ ├── websocket/ админка: adminServer, protocol, admin/ (+ admin/vendor)
 │ └── **tests**/ тесты сервера (+ integration/)
@@ -293,7 +315,8 @@ RAGEMP_server/
 │ ├── index.js, state.js вход + общее состояние
 │ ├── 16 доменных модулей
 │ └── **tests**/ тесты клиента + мок mp.*
-├── scripts/ dev.cjs оркестратор compose -> healthy -> Vite -> exe
+├── scripts/ воркеры на современном node: dev.cjs (оркестратор compose ->
+│ healthy -> Vite -> exe) + relay.js + consumer.js (outbox -> RabbitMQ) + lib/
 ├── UI-Server/ Vue 3 SPA (Vite): App.vue + компоненты (Bank, Chat, Toasts, …)
 ├── docs/ architecture.md, architecture-graph.png, deps-full.dot,
 │ events.md (авто-ген), screenshots/

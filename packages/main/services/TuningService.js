@@ -12,6 +12,7 @@ const logger = require('../core/logger');
 class TuningService {
     constructor() {
         this.tuningVehicles = new Map();
+        this.exitTransforms = new Map();
     }
 
     /**
@@ -255,8 +256,14 @@ class TuningService {
         if (!carData) return { success: false, error: 'not_owner', carData: null };
 
         this.tuningVehicles.set(player.accountId, veh);
-        player.dimension = player.id;
-        veh.dimension = player.id;
+        this.exitTransforms.set(player.accountId, {
+            x: veh.position.x,
+            y: veh.position.y,
+            z: veh.position.z,
+            h: typeof veh.getHeading === 'function' ? veh.getHeading() : veh.heading || 0,
+        });
+        player.dimension = player.id + 10;
+        veh.dimension = player.id + 10;
         return { success: true, error: null, carData };
     }
 
@@ -276,8 +283,13 @@ class TuningService {
                 typeof mp.vehicles.exists === 'function' &&
                 mp.vehicles.exists(veh)
             ) {
-                veh.position = new mp.Vector3(CarCustomPos.x, CarCustomPos.y, CarCustomPos.z);
-                veh.rotation = new mp.Vector3(0.0, 0.0, CarCustomPos.h);
+                const t = this.exitTransforms.get(player.accountId);
+                veh.position = new mp.Vector3(
+                    t ? t.x : CarCustomPos.x,
+                    t ? t.y : CarCustomPos.y,
+                    (t ? t.z : CarCustomPos.z) + 0.1
+                );
+                veh.rotation = new mp.Vector3(0.0, 0.0, t ? t.h : CarCustomPos.h);
                 veh.dimension = 0;
             }
         } catch (err) {
@@ -287,6 +299,7 @@ class TuningService {
         }
 
         this.tuningVehicles.delete(player.accountId);
+        this.exitTransforms.delete(player.accountId);
 
         try {
             player.dimension = 0;
@@ -304,6 +317,7 @@ class TuningService {
     cleanupOnQuit(player) {
         if (!player || !player.accountId) return;
         this.tuningVehicles.delete(player.accountId);
+        this.exitTransforms.delete(player.accountId);
     }
 
     /**
