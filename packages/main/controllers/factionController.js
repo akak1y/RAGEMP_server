@@ -288,7 +288,7 @@ registerCommand('fam', {
 
 // --- админ-команды состава ---
 registerCommand('setfaction', {
-    guards: [isLoggedIn, isAdmin],
+    guards: [isLoggedIn, adminOnly],
     run: async (player, args) => {
         const [targetArg, rankArg] = args;
         const target = findOnlinePlayer(targetArg);
@@ -313,7 +313,7 @@ registerCommand('setfaction', {
 });
 
 registerCommand('unsetfaction', {
-    guards: [isLoggedIn, isAdmin],
+    guards: [isLoggedIn, adminOnly],
     run: async (player, args) => {
         const [targetArg] = args;
         const target = findOnlinePlayer(targetArg);
