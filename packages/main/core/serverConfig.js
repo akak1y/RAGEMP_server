@@ -5,14 +5,23 @@ const path = require('path');
 
 const DEFAULTS = Object.freeze({
     serverName: 'RAGE MP Server',
+    clientServerName: 'RAGE MP Server',
+    hudServerName: 'Server',
     newPlayerAdminLevel: 0,
     timezoneOffsetHours: 0,
-    maxPlayers: 128,
+    maxPlayers: 100,
+    connectionQueueSize: 10,
 });
 
 const KEY_MAP = Object.freeze({
     server_name: 'serverName',
     serverName: 'serverName',
+
+    client_server_name: 'clientServerName',
+    clientServerName: 'clientServerName',
+
+    hud_server_name: 'hudServerName',
+    hudServerName: 'hudServerName',
 
     new_player_admin_level: 'newPlayerAdminLevel',
     newPlayerAdminLevel: 'newPlayerAdminLevel',
@@ -23,13 +32,19 @@ const KEY_MAP = Object.freeze({
 
     max_players: 'maxPlayers',
     maxPlayers: 'maxPlayers',
+
+    connection_queue_size: 'connectionQueueSize',
+    connectionQueueSize: 'connectionQueueSize',
 });
 
 const INTEGER_LIMITS = Object.freeze({
     newPlayerAdminLevel: { min: 0, max: 10 },
     timezoneOffsetHours: { min: -12, max: 14 },
     maxPlayers: { min: 1, max: 1000 },
+    connectionQueueSize: { min: 0, max: 500 },
 });
+
+const MAX_ENGINE_PLAYERS = 1000;
 
 const startupMessages = [];
 let attachedLogger = null;
@@ -127,6 +142,21 @@ function parseInteger(value, key) {
     }
 
     return parsed;
+}
+
+function normalizeRequiredName(value, key) {
+    const text = String(value ?? '').trim();
+
+    if (!text) {
+        throw new Error(`serverConfig: ${key} должен быть непустой строкой`);
+    }
+
+    return text.slice(0, 64);
+}
+
+function normalizeOptionalName(value, fallback) {
+    const text = String(value ?? '').trim();
+    return (text || fallback).slice(0, 64);
 }
 
 function findConfigPath() {
@@ -227,11 +257,9 @@ function loadServerConfig() {
 
     delete config.timezoneOffsetMinutesLegacy;
 
-    if (typeof config.serverName !== 'string' || !config.serverName.trim()) {
-        throw new Error('serverConfig: serverName должен быть непустой строкой');
-    }
-
-    config.serverName = config.serverName.trim().slice(0, 64);
+    config.serverName = normalizeRequiredName(config.serverName, 'serverName');
+    config.clientServerName = normalizeOptionalName(config.clientServerName, config.serverName);
+    config.hudServerName = normalizeOptionalName(config.hudServerName, config.serverName);
 
     for (const [key, limits] of Object.entries(INTEGER_LIMITS)) {
         const value = parseInteger(config[key], key);
@@ -242,6 +270,21 @@ function loadServerConfig() {
 
         config[key] = value;
     }
+
+    const engineMaxPlayers = config.maxPlayers + config.connectionQueueSize;
+
+    if (engineMaxPlayers > MAX_ENGINE_PLAYERS) {
+        throw new Error(
+            `serverConfig: max_players + connection_queue_size не может превышать ${MAX_ENGINE_PLAYERS}`
+        );
+    }
+
+    Object.defineProperty(config, 'engineMaxPlayers', {
+        value: engineMaxPlayers,
+        enumerable: false,
+        writable: false,
+        configurable: false,
+    });
 
     Object.defineProperty(config, 'formatTimestamp', {
         value: (date = new Date()) => formatTimestampWithOffset(date, config.timezoneOffsetHours),

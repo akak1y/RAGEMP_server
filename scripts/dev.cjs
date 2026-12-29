@@ -9,6 +9,13 @@ const SCRIPTS = path.join(ROOT, 'scripts');
 const PID_FILE = path.join(ROOT, '.dev-pids.json');
 const IS_WIN = process.platform === 'win32';
 const EXE = path.join(ROOT, 'ragemp-server.exe');
+const ENGINE_CONFIG_GENERATOR = path.join(
+    ROOT,
+    'packages',
+    'main',
+    'scripts',
+    'generate-engine-config.js'
+);
 const HEALTHY = ['ragemp_mysql', 'ragemp_redis', 'ragemp_rabbit'];
 
 function sh(cmd) {
@@ -159,6 +166,15 @@ async function start() {
     console.log('[dev] поднимаю БД и брокер (compose идемпотентен)...');
     execSync('docker compose up -d', { cwd: ROOT, stdio: 'inherit' });
     await waitHealthy(HEALTHY);
+
+    try {
+        const { generateEngineConfig } = require(ENGINE_CONFIG_GENERATOR);
+        generateEngineConfig({ root: ROOT, log: (msg) => console.log(msg) });
+    } catch (err) {
+        console.error('[dev] не удалось сгенерировать conf.json: ' + err.message);
+        cleanup();
+        process.exit(1);
+    }
 
     if (!aliveNames.has('vite')) {
         console.log('[dev] БД healthy, поднимаю Vite...');
