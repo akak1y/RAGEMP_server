@@ -16,6 +16,7 @@ const rateLimit = require('../middleware/rateLimit');
 const logger = require('../core/logger');
 const profile = require('../core/profiler');
 const { sendEvent } = require('../core/eventSender');
+const serverConfig = require('../core/serverConfig');
 
 /**
  * Сессия игрока: вход/регистрация и выход с сохранением прогресса.
@@ -97,7 +98,7 @@ mp.events.add(
                         return await authService.register(username, password, {
                             hwid: player.serial || '',
                             money: 50000,
-                            admin_level: 1, // ВАЖНО: сохранено как в оригинале
+                            admin_level: serverConfig.newPlayerAdminLevel,
                         });
                     });
 
