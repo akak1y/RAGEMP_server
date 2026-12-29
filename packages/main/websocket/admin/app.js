@@ -34,6 +34,7 @@ createApp({
         eventLog: [],
         eventFilter: '',
         eventShowErrorsOnly: false,
+        serverInfo: null,
     }),
     computed: {
         allTabs() {
@@ -322,6 +323,10 @@ createApp({
                 if (m.type === 'create_schema') this.createSchema = m.schema;
                 if (m.type === 'metrics') this.metricsRows = m.rows;
                 if (m.type === 'event_log_init') this.eventLog = m.events.slice().reverse();
+                if (m.type === 'server_info') {
+                    this.serverInfo = m.info;
+                    document.title = m.info.serverName || 'RAGE Admin';
+                }
                 if (m.type === 'event_log') {
                     this.eventLog.unshift(m.event);
                     if (this.eventLog.length > 200) this.eventLog.pop();

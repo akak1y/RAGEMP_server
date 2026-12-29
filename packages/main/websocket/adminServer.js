@@ -9,6 +9,7 @@ const auditService = require('../services/AuditService');
 const logger = require('../core/logger');
 const metrics = require('../core/metrics');
 const eventLog = require('../core/eventLog');
+const serverConfig = require('../core/serverConfig');
 const { getUserModel } = require('../models/Users');
 const {
     handleMessage,
@@ -283,6 +284,19 @@ function start() {
         safeSend(socket, { type: 'create_schema', schema: getCreateSchema() });
         safeSend(socket, { type: 'table_schema', tables: getTableSchema(admin.adminLevel) });
         safeSend(socket, { type: 'event_log_init', events: eventLog.getRecent(100) });
+        safeSend(socket, {
+            type: 'server_info',
+            info: {
+                serverName: serverConfig.serverName,
+                clientServerName: serverConfig.clientServerName,
+                hudServerName: serverConfig.hudServerName,
+                maxPlayers: serverConfig.maxPlayers,
+                connectionQueueSize: serverConfig.connectionQueueSize,
+                engineMaxPlayers: serverConfig.engineMaxPlayers,
+                timezoneOffsetHours: serverConfig.timezoneOffsetHours,
+                serverTime: Date.now(),
+            },
+        });
 
         socket.on('message', async (data) => {
             const now = Date.now();

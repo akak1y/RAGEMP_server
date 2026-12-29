@@ -17,7 +17,23 @@
 
             <div v-else>
                 <h2>
-                    Онлайн: {{online}}
+                    {{ serverInfo ? serverInfo.serverName : 'Server Admin' }}
+                    <span
+                        style="
+                            font-size: 13px;
+                            color: #8b949e;
+                            margin-left: 10px;
+                            font-weight: normal;
+                        "
+                    >
+                        Онлайн: {{online}}
+                        <template v-if="serverInfo">
+                            | HUD: {{ serverInfo.hudServerName }} | Лимит: {{ serverInfo.maxPlayers
+                            }} (+{{ serverInfo.connectionQueueSize }}) | Движок: {{
+                            serverInfo.engineMaxPlayers }} | UTC{{ serverInfo.timezoneOffsetHours >=
+                            0 ? '+' : '' }}{{ serverInfo.timezoneOffsetHours }}
+                        </template>
+                    </span>
                     <span
                         v-if="actionResult"
                         class="action-msg"
