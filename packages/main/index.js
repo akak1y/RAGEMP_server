@@ -74,7 +74,7 @@ async function refreshStatsCache() {
 
         logger.info(`[System] Все системы запущены за ${Date.now() - bootStart}ms`);
         logger.info(
-            `[Config] Сервер: ${serverConfig.serverName} | лимит игроков: ${serverConfig.maxPlayers} | admin_level новых: ${serverConfig.newPlayerAdminLevel} | смещение времени: ${serverConfig.timezoneOffsetMinutes} мин`
+            `[Config] Сервер: ${serverConfig.serverName} | лимит игроков: ${serverConfig.maxPlayers} | admin_level новых: ${serverConfig.newPlayerAdminLevel} | смещение времени: ${serverConfig.timezoneOffsetHours} ч`
         );
     } catch (err) {
         logger.error(`[System ERROR] Ошибка запуска сервера: ${err.message}`);

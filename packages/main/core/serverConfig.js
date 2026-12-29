@@ -2,27 +2,75 @@
 
 const fs = require('fs');
 const path = require('path');
-const logger = require('./logger');
 
 const DEFAULTS = Object.freeze({
     serverName: 'RAGE MP Server',
     newPlayerAdminLevel: 0,
-    timezoneOffsetMinutes: 0,
+    timezoneOffsetHours: 0,
     maxPlayers: 128,
 });
 
 const KEY_MAP = Object.freeze({
     server_name: 'serverName',
+    serverName: 'serverName',
+
     new_player_admin_level: 'newPlayerAdminLevel',
-    timezone_offset_minutes: 'timezoneOffsetMinutes',
+    newPlayerAdminLevel: 'newPlayerAdminLevel',
+
+    timezone_offset_hours: 'timezoneOffsetHours',
+    timezoneOffsetHours: 'timezoneOffsetHours',
+    timezone_offset_minutes: 'timezoneOffsetMinutesLegacy',
+
     max_players: 'maxPlayers',
+    maxPlayers: 'maxPlayers',
 });
 
 const INTEGER_LIMITS = Object.freeze({
     newPlayerAdminLevel: { min: 0, max: 10 },
-    timezoneOffsetMinutes: { min: -720, max: 840 },
+    timezoneOffsetHours: { min: -12, max: 14 },
     maxPlayers: { min: 1, max: 1000 },
 });
+
+const startupMessages = [];
+let attachedLogger = null;
+
+function pad2(value) {
+    return String(value).padStart(2, '0');
+}
+
+function emit(level, message) {
+    if (attachedLogger && typeof attachedLogger[level] === 'function') {
+        try {
+            attachedLogger[level](message);
+        } catch {
+            // логгер не должен ронять загрузку конфига
+        }
+        return;
+    }
+
+    startupMessages.push({ level, message });
+}
+
+function toDate(value) {
+    if (value instanceof Date) return value;
+    return new Date(value);
+}
+
+function formatTimestampWithOffset(value, offsetHours) {
+    const date = toDate(value);
+
+    if (Number.isNaN(date.getTime())) {
+        return '';
+    }
+
+    const offset = Number.isFinite(offsetHours) ? offsetHours : 0;
+    const shifted = new Date(date.getTime() + offset * 60 * 60 * 1000);
+
+    return (
+        `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())} ` +
+        `${pad2(shifted.getUTCHours())}:${pad2(shifted.getUTCMinutes())}:${pad2(shifted.getUTCSeconds())}`
+    );
+}
 
 function stripInlineComment(value) {
     let inDouble = false;
@@ -101,7 +149,7 @@ function findConfigPath() {
 
 function parseCfg(content, filePath) {
     const result = {};
-    const text = String(content).replace(/^/, '');
+    const text = String(content).replace(/^\uFEFF/, '');
     const lines = text.split(/\r?\n/);
 
     for (let i = 0; i < lines.length; i++) {
@@ -118,7 +166,8 @@ function parseCfg(content, filePath) {
         const mappedKey = KEY_MAP[rawKey];
 
         if (!mappedKey) {
-            logger.warn(
+            emit(
+                'warn',
                 `[serverConfig] неизвестный ключ "${rawKey}" пропущен (${filePath}:${i + 1})`
             );
             continue;
@@ -148,12 +197,35 @@ function loadServerConfig() {
         }
 
         fileValues = parseCfg(content, filePath);
-        logger.info(`[serverConfig] загружен ${filePath}`);
+        emit('info', `[serverConfig] загружен ${filePath}`);
     } else {
-        logger.warn('[serverConfig] server.cfg не найден, использую значения по умолчанию');
+        emit('warn', '[serverConfig] server.cfg не найден, использую значения по умолчанию');
     }
 
     const config = { ...DEFAULTS, ...fileValues };
+
+    if (Object.prototype.hasOwnProperty.call(fileValues, 'timezoneOffsetMinutesLegacy')) {
+        if (Object.prototype.hasOwnProperty.call(fileValues, 'timezoneOffsetHours')) {
+            throw new Error(
+                'serverConfig: нельзя одновременно использовать timezone_offset_minutes и timezone_offset_hours'
+            );
+        }
+
+        const minutes = parseInteger(
+            fileValues.timezoneOffsetMinutesLegacy,
+            'timezone_offset_minutes'
+        );
+
+        if (minutes % 60 !== 0) {
+            throw new Error(
+                'serverConfig: timezone_offset_minutes должен быть кратен 60, используй timezone_offset_hours'
+            );
+        }
+
+        config.timezoneOffsetHours = minutes / 60;
+    }
+
+    delete config.timezoneOffsetMinutesLegacy;
 
     if (typeof config.serverName !== 'string' || !config.serverName.trim()) {
         throw new Error('serverConfig: serverName должен быть непустой строкой');
@@ -170,6 +242,28 @@ function loadServerConfig() {
 
         config[key] = value;
     }
+
+    Object.defineProperty(config, 'formatTimestamp', {
+        value: (date = new Date()) => formatTimestampWithOffset(date, config.timezoneOffsetHours),
+        enumerable: false,
+        writable: false,
+        configurable: false,
+    });
+
+    Object.defineProperty(config, 'attachLogger', {
+        value: (logger) => {
+            if (attachedLogger || !logger) return;
+            attachedLogger = logger;
+
+            const pending = startupMessages.splice(0);
+            for (const item of pending) {
+                emit(item.level, item.message);
+            }
+        },
+        enumerable: false,
+        writable: false,
+        configurable: false,
+    });
 
     return Object.freeze(config);
 }

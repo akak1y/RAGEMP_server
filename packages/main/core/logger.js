@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const serverConfig = require('./serverConfig');
 
 const logsDir = path.join(__dirname, '..', 'logs');
 if (!fs.existsSync(logsDir)) {
@@ -7,7 +8,7 @@ if (!fs.existsSync(logsDir)) {
 } // создаём папку логов если нет
 
 function writeLog(level, message) {
-    const timestamp = new Date().toISOString().replace('T', ' ').substring(0, 19);
+    const timestamp = serverConfig.formatTimestamp(new Date());
     const logLine = `[${timestamp}] [${level.toUpperCase()}]: ${message}\n`;
 
     const logFile = path.join(logsDir, 'combined.log');
@@ -29,5 +30,9 @@ const logger = {
     warn: (msg) => writeLog('warn', msg),
     error: (msg) => writeLog('error', msg),
 };
+
+if (typeof serverConfig.attachLogger === 'function') {
+    serverConfig.attachLogger(logger);
+}
 
 module.exports = logger;
