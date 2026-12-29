@@ -15,6 +15,7 @@ const { initRedis, getRedis } = require('./core/redis');
 const { registerAll } = require('./core/autoRegister');
 const logger = require('./core/logger');
 const MigrationsRunner = require('./core/migrations');
+const serverConfig = require('./core/serverConfig');
 
 const accountService = require('./services/AccountService');
 const locationService = require('./services/LocationService');
@@ -72,6 +73,9 @@ async function refreshStatsCache() {
         refreshInterval = setInterval(refreshStatsCache, 600000);
 
         logger.info(`[System] Все системы запущены за ${Date.now() - bootStart}ms`);
+        logger.info(
+            `[Config] Сервер: ${serverConfig.serverName} | лимит игроков: ${serverConfig.maxPlayers} | admin_level новых: ${serverConfig.newPlayerAdminLevel} | смещение времени: ${serverConfig.timezoneOffsetMinutes} мин`
+        );
     } catch (err) {
         logger.error(`[System ERROR] Ошибка запуска сервера: ${err.message}`);
         try {
@@ -110,7 +114,7 @@ async function shutdown(signal) {
         const sequelize = getSequelize();
         if (sequelize) {
             await sequelize.close();
-            logger.info('[MySQL] Пул соединений закрыт');
+            logger.info('[MySQL] Пул соединений закрыто');
         }
 
         logger.info('Все подключения закрыты. Выход.');
