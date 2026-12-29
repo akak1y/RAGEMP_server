@@ -267,11 +267,7 @@ function start() {
         socket._token = token;
         clients.add(socket);
 
-        socket._msgCount = 0;
-        socket._msgReset = setTimeout(() => {
-            socket._msgCount = 0;
-        }, WS_MSG_WINDOW_MS);
-        if (socket._msgReset.unref) socket._msgReset.unref();
+        socket._msgTimes = [];
 
         socket.on('error', (err) => {
             logger.error(`[Admin] socket error: ${err.message}`);
@@ -289,13 +285,18 @@ function start() {
         safeSend(socket, { type: 'event_log_init', events: eventLog.getRecent(100) });
 
         socket.on('message', async (data) => {
-            socket._msgCount++;
-            if (socket._msgCount > WS_MSG_LIMIT) {
+            const now = Date.now();
+            socket._msgTimes = socket._msgTimes.filter((t) => now - t < WS_MSG_WINDOW_MS);
+
+            if (socket._msgTimes.length >= WS_MSG_LIMIT) {
                 try {
                     socket.close(4002, 'rate limited');
                 } catch {}
                 return;
             }
+
+            socket._msgTimes.push(now);
+
             let msg;
             try {
                 msg = JSON.parse(data);
@@ -310,6 +311,7 @@ function start() {
                 } catch {}
                 return;
             }
+
             if (fresh.adminLevel !== socket.admin.adminLevel) {
                 socket.admin.adminLevel = fresh.adminLevel;
                 safeSend(socket, {
