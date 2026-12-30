@@ -416,6 +416,17 @@ createApp({
             this.requestMetrics();
             this.metricsCountdown = 15;
         },
+        reloadConfig() {
+            if (!this.ws || this.ws.readyState !== 1) {
+                this.actionResult = { success: false, message: 'Нет соединения с сервером' };
+                clearTimeout(this._actionTimer);
+                this._actionTimer = setTimeout(() => {
+                    this.actionResult = null;
+                }, 5000);
+                return;
+            }
+            this.ws.send(JSON.stringify({ type: 'reload_config' }));
+        },
         fmtMetric(r) {
             if (r.name === 'rage_memory_rss_bytes') return (r.value / 1048576).toFixed(1) + ' MB';
             if (r.name === 'rage_uptime_seconds') {

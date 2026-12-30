@@ -15,6 +15,7 @@ const statsService = require('../services/StatsService');
 const { ItemConfig, VehicleConfig, InventoryConfig } = require('../config');
 const logger = require('../core/logger');
 const metrics = require('../core/metrics');
+const serverConfig = require('../core/serverConfig');
 
 const SENSITIVE_FIELDS = new Set([
     'password',
@@ -137,14 +138,13 @@ const TABLES = {
         }),
 };
 
-// Write-действия админки, требующие актуальных прав.
-// Read-only (get_table / get_metrics) не входят: они не меняют состояние мира.
 const WRITE_ACTIONS = new Set([
     'update_cell',
     'create_row',
     'delete_row',
     'player_action',
     'vehicle_action',
+    'reload_config',
 ]);
 
 const int = (v, min, max, name) => {
@@ -474,6 +474,33 @@ async function handleMessage(socket, msg, broadcast) {
         if (msg.type === 'create_row') {
             await handleCreateRow(socket, msg, broadcast);
             return;
+        }
+
+        if (msg.type === 'reload_config') {
+            const result = serverConfig.reload();
+
+            if (!result.success) {
+                logger.warn(`[Admin] reload_config отменён: ${result.error}`);
+                return sendResult(socket, false, `cfg не применён: ${result.error}`);
+            }
+            if (!result.changes.length) {
+                return sendResult(socket, true, 'cfg перезагружен: изменений нет');
+            }
+            const immediate = result.changes.filter((c) => c.effect === 'immediate');
+            const restart = result.changes.filter((c) => c.effect === 'restart');
+
+            for (const c of result.changes) {
+                logger.info(`[Config] reload: ${c.key} ${c.from} -> ${c.to} (${c.effect})`);
+            }
+
+            const parts = [];
+            if (immediate.length) {
+                parts.push(`сразу: ${immediate.map((c) => c.key).join(', ')}`);
+            }
+            if (restart.length) {
+                parts.push(`после рестарта: ${restart.map((c) => c.key).join(', ')}`);
+            }
+            return sendResult(socket, true, `cfg перезагружен (${parts.join('; ')})`);
         }
 
         if (msg.type === 'update_cell') {

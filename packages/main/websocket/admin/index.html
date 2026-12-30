@@ -54,6 +54,9 @@
                     >
                         {{tabLabel(t)}}
                     </button>
+                    <button @click="reloadConfig" title="Перечитать server.cfg">
+                        Перезагрузить cfg
+                    </button>
                 </div>
 
                 <div v-show="active==='map'" class="map-wrap">

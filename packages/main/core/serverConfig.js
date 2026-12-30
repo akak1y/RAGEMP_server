@@ -46,8 +46,21 @@ const INTEGER_LIMITS = Object.freeze({
 
 const MAX_ENGINE_PLAYERS = 1000;
 
+const IMMEDIATE_KEYS = new Set([
+    'serverName',
+    'hudServerName',
+    'newPlayerAdminLevel',
+    'timezoneOffsetHours',
+]);
+
+const RESTART_KEYS = new Set(['clientServerName', 'maxPlayers', 'connectionQueueSize']);
+
+const DIFF_KEYS = Object.freeze([...IMMEDIATE_KEYS, ...RESTART_KEYS]);
+
 const startupMessages = [];
 let attachedLogger = null;
+
+let CURRENT = loadConfigValues({ requireFile: false });
 
 function pad2(value) {
     return String(value).padStart(2, '0');
@@ -213,7 +226,7 @@ function parseCfg(content, filePath) {
     return result;
 }
 
-function loadServerConfig() {
+function loadConfigValues({ requireFile = true } = {}) {
     const filePath = findConfigPath();
     let fileValues = {};
 
@@ -229,6 +242,9 @@ function loadServerConfig() {
         fileValues = parseCfg(content, filePath);
         emit('info', `[serverConfig] загружен ${filePath}`);
     } else {
+        if (requireFile) {
+            throw new Error('serverConfig: server.cfg не найден, reload отменён');
+        }
         emit('warn', '[serverConfig] server.cfg не найден, использую значения по умолчанию');
     }
 
@@ -279,36 +295,87 @@ function loadServerConfig() {
         );
     }
 
-    Object.defineProperty(config, 'engineMaxPlayers', {
-        value: engineMaxPlayers,
-        enumerable: false,
-        writable: false,
-        configurable: false,
-    });
+    config.engineMaxPlayers = engineMaxPlayers;
 
-    Object.defineProperty(config, 'formatTimestamp', {
-        value: (date = new Date()) => formatTimestampWithOffset(date, config.timezoneOffsetHours),
-        enumerable: false,
-        writable: false,
-        configurable: false,
-    });
-
-    Object.defineProperty(config, 'attachLogger', {
-        value: (logger) => {
-            if (attachedLogger || !logger) return;
-            attachedLogger = logger;
-
-            const pending = startupMessages.splice(0);
-            for (const item of pending) {
-                emit(item.level, item.message);
-            }
-        },
-        enumerable: false,
-        writable: false,
-        configurable: false,
-    });
-
-    return Object.freeze(config);
+    return config;
 }
 
-module.exports = loadServerConfig();
+function effectFor(key) {
+    if (IMMEDIATE_KEYS.has(key)) return 'immediate';
+    if (RESTART_KEYS.has(key)) return 'restart';
+    return 'immediate';
+}
+
+function diffValues(prev, next) {
+    const changes = [];
+
+    for (const key of DIFF_KEYS) {
+        if (prev[key] !== next[key]) {
+            changes.push({ key, from: prev[key], to: next[key], effect: effectFor(key) });
+        }
+    }
+
+    return changes;
+}
+
+function reload() {
+    let next;
+
+    try {
+        next = loadConfigValues({ requireFile: true });
+    } catch (err) {
+        return { success: false, error: err.message, changes: [] };
+    }
+
+    const changes = diffValues(CURRENT, next);
+    CURRENT = next;
+
+    return { success: true, changes };
+}
+
+function getSnapshot() {
+    return { ...CURRENT };
+}
+
+const facade = {
+    get serverName() {
+        return CURRENT.serverName;
+    },
+    get clientServerName() {
+        return CURRENT.clientServerName;
+    },
+    get hudServerName() {
+        return CURRENT.hudServerName;
+    },
+    get newPlayerAdminLevel() {
+        return CURRENT.newPlayerAdminLevel;
+    },
+    get timezoneOffsetHours() {
+        return CURRENT.timezoneOffsetHours;
+    },
+    get maxPlayers() {
+        return CURRENT.maxPlayers;
+    },
+    get connectionQueueSize() {
+        return CURRENT.connectionQueueSize;
+    },
+    get engineMaxPlayers() {
+        return CURRENT.engineMaxPlayers;
+    },
+    formatTimestamp(date = new Date()) {
+        return formatTimestampWithOffset(date, CURRENT.timezoneOffsetHours);
+    },
+    attachLogger(logger) {
+        if (attachedLogger || !logger) return;
+        attachedLogger = logger;
+
+        const pending = startupMessages.splice(0);
+        for (const item of pending) {
+            emit(item.level, item.message);
+        }
+    },
+    reload,
+    getSnapshot,
+};
+
+module.exports = Object.freeze(facade);
