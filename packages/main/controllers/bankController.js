@@ -194,10 +194,6 @@ mp.events.add(
                 withPosition: true,
                 details: { balanceAfter: result.balance },
             });
-
-            sendBankResult(player, true, `Пополнение карты: +$${qty}. Баланс: $${result.balance}.`);
-            await sendBankInfo(player);
-            syncCardHud(player, result.balance);
         },
         'bank:deposit'
     )
@@ -231,10 +227,6 @@ mp.events.add(
                 withPosition: true,
                 details: { balanceAfter: result.balance },
             });
-
-            sendBankResult(player, true, `Снятие с карты: -$${qty}. Баланс: $${result.balance}.`);
-            await sendBankInfo(player);
-            syncCardHud(player, result.balance);
         },
         'bank:withdraw'
     )

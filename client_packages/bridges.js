@@ -45,7 +45,11 @@ mp.events.add('client:hud:online', (online) => {
 mp.events.add('client:hud:config', (json) => {
     try {
         const d = JSON.parse(json);
-        ui.call('updateHudConfig', String(d.hudServerName ?? ''), Number(d.timezoneOffsetHours) || 0);
+        ui.call(
+            'updateHudConfig',
+            String(d.hudServerName ?? ''),
+            Number(d.timezoneOffsetHours) || 0
+        );
     } catch {}
 });
 

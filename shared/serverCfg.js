@@ -1,5 +1,7 @@
 'use strict';
 
+/* global require, process, module */
+
 const fs = require('fs');
 const path = require('path');
 
