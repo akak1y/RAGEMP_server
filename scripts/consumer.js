@@ -1,9 +1,13 @@
 'use strict';
+
 const { createClient } = require('redis');
 const { connectAmqp, assertTopology, QUEUES } = require('./lib/broker');
 const { env } = require('./lib/env');
 const { createLogger } = require('./lib/log');
-const log = createLogger('consumer');
+const { loadOffset } = require('../shared/serverCfg');
+
+const offsetHours = loadOffset(__dirname, (msg) => console.warn(msg));
+const log = createLogger('consumer', offsetHours);
 
 async function main() {
     const redis = createClient({

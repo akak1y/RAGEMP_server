@@ -80,6 +80,7 @@ services:
             REDIS_DB: '1'
         volumes:
             - ./packages/main:/app
+            - ./shared:/shared
             - inttest_modules:/app/node_modules
         command: sh -c 'echo "[inttest] DB_HOST=$$DB_HOST REDIS_HOST=$$REDIS_HOST" && npm ci --no-audit --no-fund && npm run test:int'
 

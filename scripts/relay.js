@@ -1,8 +1,13 @@
 'use strict';
+
+const path = require('path');
 const { pool } = require('./lib/db');
 const { connectAmqp, assertTopology, EXCHANGE, DLX } = require('./lib/broker');
 const { createLogger } = require('./lib/log');
-const log = createLogger('relay');
+const { loadOffset } = require('../shared/serverCfg');
+
+const offsetHours = loadOffset(__dirname, (msg) => console.warn(msg));
+const log = createLogger('relay', offsetHours);
 
 const POLL_MS = 1000;
 const BATCH = 50;
