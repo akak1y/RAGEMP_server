@@ -42,6 +42,13 @@ mp.events.add('client:hud:online', (online) => {
     ui.call('updateOnline', online);
 });
 
+mp.events.add('client:hud:config', (json) => {
+    try {
+        const d = JSON.parse(json);
+        ui.call('updateHudConfig', String(d.serverName ?? ''), Number(d.timezoneOffsetHours) || 0);
+    } catch {}
+});
+
 mp.events.add('client:inventory:update', (jsonSlots, jsonConfig) => {
     ui.call('updateInventory', JSON.parse(jsonSlots), JSON.parse(jsonConfig));
 });

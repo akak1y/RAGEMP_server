@@ -503,6 +503,14 @@ async function handleMessage(socket, msg, broadcast) {
             if (typeof broadcast === 'function') {
                 broadcast({ type: 'server_info', info: serverConfig.getInfo() });
             }
+
+            try {
+                const hudController = require('../controllers/hudController');
+                hudController.broadcastHudConfig();
+            } catch (err) {
+                logger.error(`[Admin] reload_config hud broadcast: ${err.message}`);
+            }
+
             return sendResult(socket, true, `cfg перезагружен (${parts.join('; ')})`);
         }
 

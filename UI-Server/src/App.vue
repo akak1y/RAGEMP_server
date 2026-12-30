@@ -16,6 +16,8 @@
             :vehicleModel="vehicleModel"
             :inVehicle="inVehicle"
             :fuel="fuel"
+            :serverName="serverName"
+            :serverTimeOffsetHours="serverTimeOffsetHours"
         />
         <!--кастомный чат-->
         <Chat />
@@ -152,6 +154,8 @@ const totalAccounts = ref(0);
 const card = ref(0);
 const serverTime = ref(null);
 const online = ref(0);
+const serverName = ref('RAGE MP');
+const serverTimeOffsetHours = ref(0);
 const inventory = ref(new Array(20).fill(null));
 const myCars = ref([]);
 const dealershipCars = ref({});
@@ -353,6 +357,10 @@ onMounted(() => {
     };
     window.updateOnline = (val) => {
         online.value = Number(val) || 0;
+    };
+    window.updateHudConfig = (name, offsetHours) => {
+        serverName.value = String(name ?? 'RAGE MP') || 'RAGE MP';
+        serverTimeOffsetHours.value = Number(offsetHours) || 0;
     };
     window.updateInventory = (slotsJson, configJson) => {
         try {

@@ -1,6 +1,7 @@
 const bankService = require('../services/BankService');
 const logger = require('../core/logger');
 const { sendEvent } = require('../core/eventSender');
+const serverConfig = require('../core/serverConfig');
 
 const HUD_INTERVAL_MS = 5000;
 let hudTimer = null;
@@ -15,9 +16,6 @@ function onlineCount() {
     return mp.players.toArray().filter(isLoggedIn).length;
 }
 
-// Сеттлим, потом читаем: getInfo без settlement показывал баланс ДО кэшбэка/платы,
-// отсюда расхождение с окном банка, которое сеттлит. _settleCard идемпотентен
-// (0 записей, если новых периодов нет), поэтому повторный вызов безопасен.
 async function cardOf(player) {
     try {
         const settled = await bankService.accrueForAccount(player.accountId);
@@ -30,6 +28,15 @@ async function cardOf(player) {
     }
 }
 
+function sendHudConfig(player) {
+    sendEvent(player, 'client:hud:config', [
+        JSON.stringify({
+            serverName: serverConfig.serverName,
+            timezoneOffsetHours: serverConfig.timezoneOffsetHours,
+        }),
+    ]);
+}
+
 async function pushHudSnapshot(player) {
     if (!isLoggedIn(player)) return;
     try {
@@ -37,6 +44,7 @@ async function pushHudSnapshot(player) {
         sendEvent(player, 'client:hud:card', [card]);
         sendEvent(player, 'client:hud:time', [Date.now()]);
         sendEvent(player, 'client:hud:online', [onlineCount()]);
+        sendHudConfig(player);
     } catch (err) {
         logger.error(`[Hud] pushHudSnapshot ${player.accountId}: ${err.message}`);
     }
@@ -50,6 +58,13 @@ async function broadcastHud() {
         sendEvent(p, 'client:hud:card', [card]);
         sendEvent(p, 'client:hud:time', [time]);
         sendEvent(p, 'client:hud:online', [online]);
+    }
+}
+
+// Рассылаем HUD-конфиг всем онлайн.
+function broadcastHudConfig() {
+    for (const p of mp.players.toArray().filter(isLoggedIn)) {
+        sendHudConfig(p);
     }
 }
 
@@ -69,4 +84,4 @@ function stop() {
     }
 }
 
-module.exports = { start, stop, pushHudSnapshot };
+module.exports = { start, stop, pushHudSnapshot, broadcastHudConfig };

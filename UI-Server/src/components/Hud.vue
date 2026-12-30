@@ -2,7 +2,6 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 
 const MAX_SPEED = 300;
-const BRAND = 'Акак РП';
 
 const props = defineProps({
     money: { type: Number, default: 0 },
@@ -13,17 +12,16 @@ const props = defineProps({
     vehicleModel: { type: String, default: '' },
     inVehicle: { type: Boolean, default: false },
     fuel: { type: Number, default: 100 },
+    serverName: { type: String, default: 'RAGE MP' },
+    serverTimeOffsetHours: { type: Number, default: 0 },
 });
 
 const tick = ref(0);
 let clockTimer = null;
 
-// смещение от Гринвича в часах
-const TIME_OFFSET_HOURS = 3;
-
 const shownTime = computed(() => {
     tick.value;
-    const d = new Date(Date.now() + TIME_OFFSET_HOURS * 3600000);
+    const d = new Date(Date.now() + (props.serverTimeOffsetHours || 0) * 3600000);
     const p = (n) => String(n).padStart(2, '0');
     const date = `${p(d.getUTCDate())}.${p(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}`;
     const time = `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`;
@@ -73,7 +71,7 @@ onBeforeUnmount(() => {
         <div class="ak-top-right">
             <div class="ak-panel ak-brand">
                 <div class="ak-brand-row">
-                    <span class="ak-brand-name">{{ BRAND }}</span>
+                    <span class="ak-brand-name">{{ serverName }}</span>
                     <span class="ak-online" :title="'В сети: ' + online">
                         <i class="ak-dot"></i>{{ online }}
                     </span>
