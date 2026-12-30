@@ -49,3 +49,4 @@
 | `client:hud:card`                      | number                                    | controllers/bankController.js, controllers/hudController.js |
 | `client:hud:time`                      | number                                    | controllers/hudController.js                                |
 | `client:hud:online`                    | number                                    | controllers/hudController.js                                |
+| `client:hud:config`                    | string                                    | controllers/hudController.js                                |

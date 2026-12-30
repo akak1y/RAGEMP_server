@@ -91,6 +91,7 @@ const contracts = {
     'client:hud:card': ['number'],
     'client:hud:time': ['number'],
     'client:hud:online': ['number'],
+    'client:hud:config': ['string'],
 };
 
 function typeOf(value) {
