@@ -31,7 +31,7 @@ async function cardOf(player) {
 function sendHudConfig(player) {
     sendEvent(player, 'client:hud:config', [
         JSON.stringify({
-            serverName: serverConfig.serverName,
+            hudServerName: serverConfig.hudServerName,
             timezoneOffsetHours: serverConfig.timezoneOffsetHours,
         }),
     ]);
