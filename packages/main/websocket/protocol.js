@@ -500,6 +500,9 @@ async function handleMessage(socket, msg, broadcast) {
             if (restart.length) {
                 parts.push(`после рестарта: ${restart.map((c) => c.key).join(', ')}`);
             }
+            if (typeof broadcast === 'function') {
+                broadcast({ type: 'server_info', info: serverConfig.getInfo() });
+            }
             return sendResult(socket, true, `cfg перезагружен (${parts.join('; ')})`);
         }
 

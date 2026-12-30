@@ -376,6 +376,18 @@ const facade = {
     },
     reload,
     getSnapshot,
+    getInfo() {
+        return {
+            serverName: CURRENT.serverName,
+            clientServerName: CURRENT.clientServerName,
+            hudServerName: CURRENT.hudServerName,
+            maxPlayers: CURRENT.maxPlayers,
+            connectionQueueSize: CURRENT.connectionQueueSize,
+            engineMaxPlayers: CURRENT.engineMaxPlayers,
+            timezoneOffsetHours: CURRENT.timezoneOffsetHours,
+            serverTime: Date.now(),
+        };
+    },
 };
 
 module.exports = Object.freeze(facade);
