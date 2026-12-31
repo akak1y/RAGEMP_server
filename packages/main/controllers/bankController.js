@@ -261,6 +261,17 @@ mp.events.add(
             sendBankResult(player, true, `Перевод $${qty} на карту ${to} выполнен.`);
             await sendBankInfo(player);
             syncCardHud(player, result.fromBalance);
+
+            if (
+                typeof mp !== 'undefined' &&
+                mp.players &&
+                typeof mp.players.toArray === 'function'
+            ) {
+                const recipient = mp.players
+                    .toArray()
+                    .find((p) => p.isLoggedIn && p.accountId === to);
+                if (recipient) syncCardHud(recipient, result.toBalance);
+            }
         },
         'bank:transfer'
     )
