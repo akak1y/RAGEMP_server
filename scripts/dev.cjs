@@ -167,6 +167,9 @@ async function start() {
     execSync('docker compose up -d', { cwd: ROOT, stdio: 'inherit' });
     await waitHealthy(HEALTHY);
 
+    console.log('[dev] жду проброса портов на хост (3306/6379/5672)...');
+    await Promise.all([waitPort(3306), waitPort(6379), waitPort(5672)]);
+
     try {
         const { generateEngineConfig } = require(ENGINE_CONFIG_GENERATOR);
         generateEngineConfig({ root: ROOT, log: (msg) => console.log(msg) });
