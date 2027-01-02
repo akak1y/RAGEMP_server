@@ -9,7 +9,7 @@ const UNARMED_HASH = 0xa2719263;
 const MELEE_CONTROLS = [140, 141, 142];
 
 /**
- * Бинды клавиш (T/Enter/Esc/F5/Ё/I/P/R) и заморозка игрока при открытом UI/чате.
+ * Бинды клавиш (T/Enter/Esc/F5/F8/Ё/I/P/R) и заморозка игрока при открытом UI/чате.
  * Клавиша E отдельно в interactions.js.
  */
 
@@ -62,6 +62,11 @@ mp.keys.bind(0x74, true, () => {
     if (!state.isAuthorized || !state.playerIsDeveloper) return;
     state.windowDebug = !state.windowDebug;
     ui.call('toggleDebug', state.windowDebug);
+});
+mp.keys.bind(0x77, true, () => {
+    // F8 - цикл трёх режимов: скрыть/показать весь CEF-интерфейс
+    if (!state.isAuthorized) return;
+    globalThis.hudVisibility?.cycleVisibility();
 });
 mp.keys.bind(0xc0, true, () => {
     // Ё - осмотр авто в LSC

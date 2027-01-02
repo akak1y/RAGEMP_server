@@ -1,6 +1,7 @@
 require('./state'); // создаём UIState
 require('./ui');
 require('./natives');
+require('./hudVisibility');
 require('./debug');
 require('./interactions'); // движок зон
 require('./auth');
